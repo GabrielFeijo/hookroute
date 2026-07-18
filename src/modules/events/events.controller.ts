@@ -1,13 +1,18 @@
-import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { EventAuditService } from './event-audit.service';
 import { ListEventsQueryDto } from './dto/list-events-query.dto';
 import { ListEventsResponseDto, WebhookEventResponseDto } from './dto/webhook-event-response.dto';
+import { EventReplayResponseDto } from './dto/event-replay-response.dto';
+import { EventReplayService } from './event-replay.service';
 
 @ApiTags('events')
 @Controller('events')
 export class EventsController {
-    constructor(private readonly eventAuditService: EventAuditService) { }
+    constructor(
+        private readonly eventAuditService: EventAuditService,
+        private readonly eventReplayService: EventReplayService,
+    ) { }
 
     @Get()
     @ApiOperation({ summary: 'Lista eventos recebidos com filtros e paginação simples' })
@@ -25,6 +30,16 @@ export class EventsController {
             status: undefined,
             failureOnly: true,
         });
+    }
+
+    @Post(':id/replay')
+    @ApiOperation({ summary: 'Reenfileira um evento salvo para nova tentativa de processamento' })
+    @ApiParam({ name: 'id', example: 'cmrqx4r2r0000nk2dqpeyx8q7' })
+    @ApiResponse({ status: 202, type: EventReplayResponseDto })
+    @ApiResponse({ status: 400, description: 'Payload salvo não pode ser reenfileirado.' })
+    @ApiResponse({ status: 404, description: 'Evento não encontrado.' })
+    async replay(@Param('id') id: string) {
+        return this.eventReplayService.replay(id);
     }
 
     @Get(':id')

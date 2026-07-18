@@ -6,7 +6,8 @@ describe('EventsController', () => {
         const eventAuditService = {
             listEvents: jest.fn().mockResolvedValue({ total: 0, limit: 25, offset: 0, items: [] }),
         };
-        const controller = new EventsController(eventAuditService as any);
+        const eventReplayService = { replay: jest.fn() };
+        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
 
         await expect(controller.list({ status: 'delivered' })).resolves.toEqual(
             expect.objectContaining({ total: 0 }),
@@ -18,7 +19,8 @@ describe('EventsController', () => {
         const eventAuditService = {
             listEvents: jest.fn().mockResolvedValue({ total: 1, limit: 25, offset: 0, items: [] }),
         };
-        const controller = new EventsController(eventAuditService as any);
+        const eventReplayService = { replay: jest.fn() };
+        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
 
         await controller.listFailures({ status: 'delivered', limit: 10 });
 
@@ -29,12 +31,24 @@ describe('EventsController', () => {
         });
     });
 
+    it('queues a replay through the replay service', async () => {
+        const eventAuditService = { getEventById: jest.fn() };
+        const replayResult = { replayed: true, eventId: 'event-1' };
+        const eventReplayService = { replay: jest.fn().mockResolvedValue(replayResult) };
+        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
+
+        await expect(controller.replay('event-1')).resolves.toBe(replayResult);
+        expect(eventReplayService.replay).toHaveBeenCalledWith('event-1');
+        expect(eventAuditService.getEventById).not.toHaveBeenCalled();
+    });
+
     it('returns an event by id', async () => {
         const event = { id: 'event-1' };
         const eventAuditService = {
             getEventById: jest.fn().mockResolvedValue(event),
         };
-        const controller = new EventsController(eventAuditService as any);
+        const eventReplayService = { replay: jest.fn() };
+        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
 
         await expect(controller.getById('event-1')).resolves.toBe(event);
     });
@@ -43,7 +57,8 @@ describe('EventsController', () => {
         const eventAuditService = {
             getEventById: jest.fn().mockResolvedValue(null),
         };
-        const controller = new EventsController(eventAuditService as any);
+        const eventReplayService = { replay: jest.fn() };
+        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
 
         await expect(controller.getById('missing')).rejects.toThrow(NotFoundException);
     });

@@ -214,9 +214,33 @@ curl -X POST http://localhost:3000/api/ingestion/webhooks \
 GET /api/events
 GET /api/events/failures
 GET /api/events/:id
+POST /api/events/:id/replay
 ```
 
-Use esses endpoints para inspecionar auditoria, filtrar eventos por status, tipo, job e consultar falhas persistentes.
+Use esses endpoints para inspecionar auditoria, filtrar eventos por status, tipo, job, consultar falhas persistentes e reenfileirar um evento salvo para nova tentativa de processamento.
+
+### Replay operacional
+
+Quando um evento falhar ou cair em DLQ, reenfileire o payload salvo:
+
+```bash
+curl -X POST http://localhost:3000/api/events/<event-id>/replay
+```
+
+A resposta confirma que uma nova tentativa foi colocada na fila:
+
+```json
+{
+  "replayed": true,
+  "eventId": "event-1",
+  "jobId": "job-2",
+  "jobName": "webhook-event",
+  "statusCode": 202,
+  "message": "Event replay queued for downstream processing."
+}
+```
+
+Esse endpoint transforma o HookRoute em uma ferramenta operacional: além de receber e auditar webhooks, ele permite recuperar eventos problemáticos sem inserir dados manualmente na fila.
 
 ### Observabilidade
 
@@ -277,7 +301,7 @@ npm run test:mutation:quick
 
 ### Testes atuais
 
-- Jest: 10 suítes e 75 testes.
+- Jest: 11 suítes e 84 testes.
 - Build NestJS validado.
 - Mutation testing com Stryker configurado no núcleo de negócio.
 
@@ -351,6 +375,7 @@ O Prisma Client é gerado fora de `src`, em `generated/prisma`, para manter o c�
 - Ingestão fina e rápida, sem processamento pesado na request.
 - Idempotência por `eventId` para evitar jobs duplicados.
 - Auditoria persistente de cada transição relevante.
+- Replay operacional para reenfileirar eventos salvos por ID.
 - DLQ para falhas finais após retries.
 - Circuit breaker por destino para evitar chamadas repetidas quando o egress falha.
 - Health e métricas prontos para operação local.
