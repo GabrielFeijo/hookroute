@@ -1,0 +1,50 @@
+import { NotFoundException } from '@nestjs/common';
+import { EventsController } from './events.controller';
+
+describe('EventsController', () => {
+    it('lists events through the audit service', async () => {
+        const eventAuditService = {
+            listEvents: jest.fn().mockResolvedValue({ total: 0, limit: 25, offset: 0, items: [] }),
+        };
+        const controller = new EventsController(eventAuditService as any);
+
+        await expect(controller.list({ status: 'delivered' })).resolves.toEqual(
+            expect.objectContaining({ total: 0 }),
+        );
+        expect(eventAuditService.listEvents).toHaveBeenCalledWith({ status: 'delivered' });
+    });
+
+    it('lists failure events with failureOnly enabled', async () => {
+        const eventAuditService = {
+            listEvents: jest.fn().mockResolvedValue({ total: 1, limit: 25, offset: 0, items: [] }),
+        };
+        const controller = new EventsController(eventAuditService as any);
+
+        await controller.listFailures({ status: 'delivered', limit: 10 });
+
+        expect(eventAuditService.listEvents).toHaveBeenCalledWith({
+            status: undefined,
+            limit: 10,
+            failureOnly: true,
+        });
+    });
+
+    it('returns an event by id', async () => {
+        const event = { id: 'event-1' };
+        const eventAuditService = {
+            getEventById: jest.fn().mockResolvedValue(event),
+        };
+        const controller = new EventsController(eventAuditService as any);
+
+        await expect(controller.getById('event-1')).resolves.toBe(event);
+    });
+
+    it('throws 404 when an event does not exist', async () => {
+        const eventAuditService = {
+            getEventById: jest.fn().mockResolvedValue(null),
+        };
+        const controller = new EventsController(eventAuditService as any);
+
+        await expect(controller.getById('missing')).rejects.toThrow(NotFoundException);
+    });
+});
