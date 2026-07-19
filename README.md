@@ -133,6 +133,8 @@ http://localhost:3000/docs
 
 ## Variáveis de ambiente
 
+A API e o worker carregam automaticamente o arquivo `.env` na raiz do projeto ao iniciar. Depois de alterar qualquer variável, reinicie os processos `start:dev:api` e `start:dev:worker`.
+
 | Variável                           | Descrição                                        | Default                                                        |
 | ---------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
 | `PORT`                             | Porta HTTP da API.                               | `3000`                                                         |
