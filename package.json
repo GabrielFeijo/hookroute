@@ -14,7 +14,10 @@
     "start:dev:api": "nest start --watch --entryFile api-main",
     "start:dev:worker": "nest start --watch --entryFile worker-main",
     "test:mutation": "stryker run",
-    "test:mutation:quick": "stryker run --mutate src/modules/ingestion/security/webhook-signature.service.ts"
+    "test:mutation:quick": "stryker run --mutate src/modules/ingestion/security/webhook-signature.service.ts",
+    "prisma:generate": "prisma generate",
+    "prebuild": "prisma generate && node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "postbuild": "node -e \"require('fs').cpSync('generated/prisma','dist/generated/prisma',{recursive:true})\""
   },
   "dependencies": {
     "@nestjs/common": "^11.1.28",
