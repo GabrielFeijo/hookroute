@@ -1,8 +1,8 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { Job, Worker } from 'bullmq';
-import { EgressService } from '../egress/egress.service';
-import { EventAuditService } from '../events/event-audit.service';
-import { QueueService } from '../queue/queue.service';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { type Job, Worker } from 'bullmq';
+import type { EgressService } from '../egress/egress.service';
+import type { EventAuditService } from '../events/event-audit.service';
+import type { QueueService } from '../queue/queue.service';
 
 @Injectable()
 export class WebhookWorker implements OnModuleInit {
@@ -13,21 +13,17 @@ export class WebhookWorker implements OnModuleInit {
         private readonly egressService: EgressService,
         private readonly queueService: QueueService,
         private readonly eventAuditService: EventAuditService,
-    ) { }
+    ) {}
 
     onModuleInit() {
         this.start();
     }
 
     start() {
-        this.worker = new Worker(
-            this.queueService.mainQueueName,
-            async (job: Job) => this.process(job.data),
-            {
-                connection: this.queueService.getConnectionOptions(),
-                autorun: true,
-            },
-        );
+        this.worker = new Worker(this.queueService.mainQueueName, async (job: Job) => this.process(job.data), {
+            connection: this.queueService.getConnectionOptions(),
+            autorun: true,
+        });
 
         this.worker.on('completed', (job) => {
             this.logger.log(`Job ${job.id} completed successfully`);

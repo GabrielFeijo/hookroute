@@ -1,4 +1,4 @@
-import { correlationIdMiddleware, CorrelatedRequest } from './correlation-id.middleware';
+import { type CorrelatedRequest, correlationIdMiddleware } from './correlation-id.middleware';
 
 describe('correlationIdMiddleware', () => {
     it('uses incoming correlation ID when present', () => {

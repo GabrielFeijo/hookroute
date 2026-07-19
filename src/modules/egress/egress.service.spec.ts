@@ -94,7 +94,7 @@ describe('EgressService', () => {
             service.dispatch('https://example.com/webhooks/order.failed', {
                 data: { simulate: { delayMs: 1, statusCode } },
             }),
-        ).rejects.toThrow('Egress destination failed with status ' + statusCode);
+        ).rejects.toThrow(`Egress destination failed with status ${statusCode}`);
     });
 
     it.each([400, 422])('throws on destination client rejections with status %i', async (statusCode) => {
@@ -104,7 +104,7 @@ describe('EgressService', () => {
             service.dispatch('https://example.com/webhooks/order.rejected', {
                 data: { simulate: { delayMs: 1, statusCode } },
             }),
-        ).rejects.toThrow('Egress destination rejected payload with status ' + statusCode);
+        ).rejects.toThrow(`Egress destination rejected payload with status ${statusCode}`);
     });
 
     it.each([200, 399])('accepts non-failing boundary status %i', async (statusCode) => {
@@ -242,7 +242,9 @@ describe('EgressService', () => {
             openedUntil: null,
         });
 
-        const recoveredDispatch = service.dispatch(destination, { data: { simulate: { delayMs: 1, statusCode: 200 } } });
+        const recoveredDispatch = service.dispatch(destination, {
+            data: { simulate: { delayMs: 1, statusCode: 200 } },
+        });
         await jest.advanceTimersByTimeAsync(1);
         await expect(recoveredDispatch).resolves.toEqual(expect.objectContaining({ circuitState: 'half_open' }));
     });

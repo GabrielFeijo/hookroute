@@ -5,4 +5,4 @@ import { EgressService } from './egress.service';
     providers: [EgressService],
     exports: [EgressService],
 })
-export class EgressModule { }
+export class EgressModule {}

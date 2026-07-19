@@ -1,10 +1,10 @@
 import { ValidationPipe } from '@nestjs/common';
-import { Type } from '@nestjs/common/interfaces';
+import type { Type } from '@nestjs/common/interfaces';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { NextFunction, Response } from 'express';
+import type { NextFunction, Response } from 'express';
 import { correlationIdMiddleware } from './common/http/correlation-id.middleware';
-import { RawBodyRequest } from './modules/ingestion/security/webhook-signature.guard';
+import type { RawBodyRequest } from './modules/ingestion/security/webhook-signature.guard';
 
 export async function bootstrapHttp(module: Type<unknown>) {
     const app = await NestFactory.create(module, { rawBody: true });

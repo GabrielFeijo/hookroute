@@ -1,19 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { QueueService } from '../queue/queue.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { QueueService } from '../queue/queue.service';
 
 @Injectable()
 export class ObservabilityService {
     constructor(
         private readonly prisma: PrismaService,
         private readonly queueService: QueueService,
-    ) { }
+    ) {}
 
     async health() {
-        const checks = await Promise.allSettled([
-            this.checkDatabase(),
-            this.checkQueues(),
-        ]);
+        const checks = await Promise.allSettled([this.checkDatabase(), this.checkQueues()]);
         const [database, queues] = checks.map((check) => {
             if (check.status === 'fulfilled') {
                 return check.value;

@@ -1,10 +1,10 @@
 import { Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { EventAuditService } from './event-audit.service';
-import { ListEventsQueryDto } from './dto/list-events-query.dto';
-import { ListEventsResponseDto, WebhookEventResponseDto } from './dto/webhook-event-response.dto';
 import { EventReplayResponseDto } from './dto/event-replay-response.dto';
-import { EventReplayService } from './event-replay.service';
+import type { ListEventsQueryDto } from './dto/list-events-query.dto';
+import { ListEventsResponseDto, WebhookEventResponseDto } from './dto/webhook-event-response.dto';
+import type { EventAuditService } from './event-audit.service';
+import type { EventReplayService } from './event-replay.service';
 
 @ApiTags('events')
 @Controller('events')
@@ -12,7 +12,7 @@ export class EventsController {
     constructor(
         private readonly eventAuditService: EventAuditService,
         private readonly eventReplayService: EventReplayService,
-    ) { }
+    ) {}
 
     @Get()
     @ApiOperation({ summary: 'Lista eventos recebidos com filtros e paginação simples' })

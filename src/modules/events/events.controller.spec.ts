@@ -9,9 +9,7 @@ describe('EventsController', () => {
         const eventReplayService = { replay: jest.fn() };
         const controller = new EventsController(eventAuditService as any, eventReplayService as any);
 
-        await expect(controller.list({ status: 'delivered' })).resolves.toEqual(
-            expect.objectContaining({ total: 0 }),
-        );
+        await expect(controller.list({ status: 'delivered' })).resolves.toEqual(expect.objectContaining({ total: 0 }));
         expect(eventAuditService.listEvents).toHaveBeenCalledWith({ status: 'delivered' });
     });
 

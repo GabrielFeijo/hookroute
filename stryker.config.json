@@ -13,22 +13,11 @@
         "src/modules/observability/observability.service.ts",
         "!src/**/*.spec.ts"
     ],
-    "ignorePatterns": [
-        "dist/**",
-        "coverage/**",
-        "node_modules/**"
-    ],
+    "ignorePatterns": ["dist/**", "coverage/**", "node_modules/**"],
     "mutator": {
-        "excludedMutations": [
-            "StringLiteral"
-        ]
+        "excludedMutations": ["StringLiteral"]
     },
-    "reporters": [
-        "clear-text",
-        "progress",
-        "html",
-        "json"
-    ],
+    "reporters": ["clear-text", "progress", "html", "json"],
     "thresholds": {
         "high": 100,
         "low": 100,

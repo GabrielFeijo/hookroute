@@ -1,12 +1,12 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Request } from 'express';
-import { WebhookSignatureService } from './webhook-signature.service';
+import { type CanActivate, type ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import type { Request } from 'express';
+import type { WebhookSignatureService } from './webhook-signature.service';
 
 export type RawBodyRequest = Request & { rawBody?: Buffer };
 
 @Injectable()
 export class WebhookSignatureGuard implements CanActivate {
-    constructor(private readonly signatureService: WebhookSignatureService) { }
+    constructor(private readonly signatureService: WebhookSignatureService) {}
 
     canActivate(context: ExecutionContext) {
         const request = context.switchToHttp().getRequest<RawBodyRequest>();

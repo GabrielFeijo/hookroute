@@ -8,4 +8,4 @@ import { QueueModule } from './modules/queue/queue.module';
 @Module({
     imports: [PrismaModule, EventsModule, IngestionModule, QueueModule, ObservabilityModule],
 })
-export class ApiAppModule { }
+export class ApiAppModule {}

@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
-import { WebhookEventStatus } from '../event-audit.service';
+import type { WebhookEventStatus } from '../event-audit.service';
 
 export const WEBHOOK_EVENT_STATUSES: WebhookEventStatus[] = [
     'received',

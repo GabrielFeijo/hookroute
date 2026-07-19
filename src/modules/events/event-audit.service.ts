@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '../../../generated/prisma';
-import { ListEventsQueryDto } from './dto/list-events-query.dto';
-import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '../../../generated/prisma';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { ListEventsQueryDto } from './dto/list-events-query.dto';
 
 export type WebhookEventStatus = 'received' | 'queued' | 'processing' | 'delivered' | 'failed' | 'dead_lettered';
 
@@ -18,7 +18,7 @@ export type WebhookAuditPayload = {
 export class EventAuditService {
     private readonly logger = new Logger(EventAuditService.name);
 
-    constructor(private readonly prisma: PrismaService) { }
+    constructor(private readonly prisma: PrismaService) {}
 
     async listEvents(query: ListEventsQueryDto & { failureOnly?: boolean }) {
         const limit = query.limit ?? 25;

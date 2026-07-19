@@ -11,4 +11,4 @@ import { WebhookSignatureService } from './security/webhook-signature.service';
     controllers: [IngestionController],
     providers: [IngestionService, WebhookSignatureGuard, WebhookSignatureService],
 })
-export class IngestionModule { }
+export class IngestionModule {}

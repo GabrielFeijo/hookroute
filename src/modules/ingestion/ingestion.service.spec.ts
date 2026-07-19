@@ -17,9 +17,7 @@ describe('IngestionService', () => {
         const eventAuditService = createEventAuditService();
         const service = new IngestionService(queueService as any, eventAuditService as any);
 
-        await expect(
-            service.ingest({ eventType: 'order.created', data: { id: 'abc-123' } }),
-        ).resolves.toEqual(
+        await expect(service.ingest({ eventType: 'order.created', data: { id: 'abc-123' } })).resolves.toEqual(
             expect.objectContaining({
                 accepted: true,
                 duplicate: false,

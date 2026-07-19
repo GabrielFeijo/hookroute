@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { WebhookEventStatus } from '../event-audit.service';
+import type { WebhookEventStatus } from '../event-audit.service';
 
 export class WebhookEventResponseDto {
     @ApiProperty({ example: 'cmrqx4r2r0000nk2dqpeyx8q7' })
@@ -17,7 +17,10 @@ export class WebhookEventResponseDto {
     @ApiPropertyOptional({ example: 'evt_123' })
     idempotencyKey!: string | null;
 
-    @ApiProperty({ enum: ['received', 'queued', 'processing', 'delivered', 'failed', 'dead_lettered'], example: 'delivered' })
+    @ApiProperty({
+        enum: ['received', 'queued', 'processing', 'delivered', 'failed', 'dead_lettered'],
+        example: 'delivered',
+    })
     status!: WebhookEventStatus;
 
     @ApiProperty({ type: 'object', additionalProperties: true })

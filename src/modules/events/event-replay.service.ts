@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { QueueService } from '../queue/queue.service';
-import { EventAuditService, WebhookAuditPayload } from './event-audit.service';
+import type { QueueService } from '../queue/queue.service';
+import type { EventAuditService, WebhookAuditPayload } from './event-audit.service';
 
 export type EventReplayResult = {
     replayed: true;
@@ -17,7 +17,7 @@ export class EventReplayService {
     constructor(
         private readonly eventAuditService: EventAuditService,
         private readonly queueService: QueueService,
-    ) { }
+    ) {}
 
     async replay(eventId: string): Promise<EventReplayResult> {
         const event = await this.eventAuditService.getEventById(eventId);

@@ -140,9 +140,7 @@ describe('EventAuditService', () => {
         const service = new EventAuditService(prisma as any);
 
         await expect(service.recordReceived(payload)).resolves.toBeUndefined();
-        expect(loggerSpy).toHaveBeenCalledWith(
-            'Failed to persist webhook audit status received: database offline',
-        );
+        expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status received: database offline');
         loggerSpy.mockRestore();
     });
 
@@ -233,9 +231,7 @@ describe('EventAuditService', () => {
         const service = new EventAuditService(prisma as any);
 
         await expect(service.markProcessing('event-1')).resolves.toBeUndefined();
-        expect(loggerSpy).toHaveBeenCalledWith(
-            'Failed to persist webhook audit status processing: database offline',
-        );
+        expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status processing: database offline');
         loggerSpy.mockRestore();
     });
 });

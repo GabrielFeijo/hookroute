@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+printf "\nHookRoute pre-commit quality gate\n"
+printf "1/2 Running Biome safe fixes and import organization...\n"
+npm run check:fix
+
+if ! git diff --quiet; then
+  printf "\nPre-commit stopped: Biome changed files.\n"
+  printf "Review, stage and commit those changes, then commit again.\n\n"
+  git status --short
+  exit 1
+fi
+
+printf "2/2 Running Biome check...\n"
+npm run check
+
+printf "Pre-commit quality gate passed.\n"

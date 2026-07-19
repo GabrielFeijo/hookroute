@@ -1,11 +1,11 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ObservabilityService } from './observability.service';
+import type { ObservabilityService } from './observability.service';
 
 @ApiTags('observability')
 @Controller()
 export class ObservabilityController {
-    constructor(private readonly observabilityService: ObservabilityService) { }
+    constructor(private readonly observabilityService: ObservabilityService) {}
 
     @Get('health')
     @ApiOperation({ summary: 'Verifica saúde básica de banco e filas' })

@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+set -eu
+
+printf "\nHookRoute pre-push quality gate\n"
+printf "1/3 Running Biome check...\n"
+npm run check
+
+printf "2/3 Running Jest test suite...\n"
+npm test -- --runInBand
+
+printf "3/3 Running production build...\n"
+npm run build
+
+printf "Pre-push quality gate passed.\n"

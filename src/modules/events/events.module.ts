@@ -11,4 +11,4 @@ import { EventsController } from './events.controller';
     providers: [EventAuditService, EventReplayService],
     exports: [EventAuditService, EventReplayService],
 })
-export class EventsModule { }
+export class EventsModule {}

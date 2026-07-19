@@ -8,4 +8,4 @@ import { WebhookWorker } from './webhook.worker';
     imports: [QueueModule, EgressModule, EventsModule],
     providers: [WebhookWorker],
 })
-export class WorkersModule { }
+export class WorkersModule {}

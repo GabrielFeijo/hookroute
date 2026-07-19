@@ -1,5 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'crypto';
 
 @Injectable()
 export class WebhookSignatureService {
@@ -43,9 +43,9 @@ export class WebhookSignatureService {
 
     sign(rawBody: Buffer | string, timestamp: string, secret = process.env.WEBHOOK_SECRET ?? '') {
         const body = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
-        const digest = createHmac('sha256', secret).update(timestamp + '.' + body).digest('hex');
+        const digest = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 
-        return 'sha256=' + digest;
+        return `sha256=${digest}`;
     }
 
     private safeCompare(received: string, expected: string) {
