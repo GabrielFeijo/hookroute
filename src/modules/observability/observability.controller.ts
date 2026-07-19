@@ -1,6 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { ObservabilityService } from './observability.service';
+import { ObservabilityService } from './observability.service';
 
 @ApiTags('observability')
 @Controller()

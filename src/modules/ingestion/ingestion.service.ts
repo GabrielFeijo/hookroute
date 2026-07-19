@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { EventAuditService, WebhookAuditPayload } from '../events/event-audit.service';
-import type { QueueService } from '../queue/queue.service';
+import { EventAuditService, type WebhookAuditPayload } from '../events/event-audit.service';
+import { QueueService } from '../queue/queue.service';
 
 @Injectable()
 export class IngestionService {

@@ -1,8 +1,8 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { type Job, Worker } from 'bullmq';
-import type { EgressService } from '../egress/egress.service';
-import type { EventAuditService } from '../events/event-audit.service';
-import type { QueueService } from '../queue/queue.service';
+import { EgressService } from '../egress/egress.service';
+import { EventAuditService } from '../events/event-audit.service';
+import { QueueService } from '../queue/queue.service';
 
 @Injectable()
 export class WebhookWorker implements OnModuleInit {

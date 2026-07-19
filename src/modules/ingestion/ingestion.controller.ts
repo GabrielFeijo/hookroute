@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { WebhookIngestionDto } from './dto/webhook-ingestion.dto';
 import { WebhookIngestionResponseDto } from './dto/webhook-ingestion-response.dto';
-import type { IngestionService } from './ingestion.service';
+import { IngestionService } from './ingestion.service';
 import { WebhookSignatureGuard } from './security/webhook-signature.guard';
 
 @ApiTags('ingestion')

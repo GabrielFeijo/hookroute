@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma';
-import type { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
 import type { ListEventsQueryDto } from './dto/list-events-query.dto';
 
 export type WebhookEventStatus = 'received' | 'queued' | 'processing' | 'delivered' | 'failed' | 'dead_lettered';

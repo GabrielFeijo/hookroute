@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { QueueService } from '../queue/queue.service';
-import type { EventAuditService, WebhookAuditPayload } from './event-audit.service';
+import { QueueService } from '../queue/queue.service';
+import { EventAuditService, type WebhookAuditPayload } from './event-audit.service';
 
 export type EventReplayResult = {
     replayed: true;

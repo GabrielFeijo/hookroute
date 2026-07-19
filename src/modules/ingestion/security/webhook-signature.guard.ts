@@ -1,6 +1,6 @@
 import { type CanActivate, type ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
-import type { WebhookSignatureService } from './webhook-signature.service';
+import { WebhookSignatureService } from './webhook-signature.service';
 
 export type RawBodyRequest = Request & { rawBody?: Buffer };
 
