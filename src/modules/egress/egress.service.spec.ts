@@ -54,6 +54,7 @@ describe('EgressService', () => {
     it('posts to the real destination when real egress mode is enabled', async () => {
         process.env.EGRESS_MODE = 'real';
         jest.spyOn(global, 'fetch').mockResolvedValue({ status: 202 } as Response);
+        const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
         const service = new EgressService();
         const payload = { eventType: 'order.created', data: { id: 'abc-123' } };
 
@@ -72,6 +73,54 @@ describe('EgressService', () => {
                 headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
             }),
         );
+        expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('aborts real egress requests when the configured timeout expires', async () => {
+        process.env.EGRESS_MODE = 'real';
+        process.env.EGRESS_TIMEOUT_MS = '10';
+        jest.useFakeTimers();
+        let fetchSignal: AbortSignal | undefined;
+        jest.spyOn(global, 'fetch').mockImplementation((_destination, init) => {
+            fetchSignal = init?.signal as AbortSignal | undefined;
+
+            return new Promise((_resolve, reject) => {
+                fetchSignal?.addEventListener('abort', () => {
+                    const error = new Error('The operation was aborted.');
+                    error.name = 'AbortError';
+                    reject(error);
+                });
+            });
+        });
+        const service = new EgressService();
+        const dispatch = service.dispatch('https://webhook.site/test/order.timeout', {
+            eventType: 'order.timeout',
+            data: { id: 'abc-123' },
+        });
+        const rejection = expect(dispatch).rejects.toThrow('Egress dispatch timed out after 10ms');
+
+        await Promise.resolve();
+        expect(fetchSignal?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(9);
+        expect(fetchSignal?.aborted).toBe(false);
+        await jest.advanceTimersByTimeAsync(1);
+
+        await rejection;
+        expect(fetchSignal?.aborted).toBe(true);
+    });
+
+    it('rethrows non-timeout real egress failures without rewriting the error', async () => {
+        process.env.EGRESS_MODE = 'real';
+        const networkError = new TypeError('fetch failed');
+        jest.spyOn(global, 'fetch').mockRejectedValue(networkError);
+        const service = new EgressService();
+
+        await expect(
+            service.dispatch('https://webhook.site/test/order.network-error', {
+                eventType: 'order.network-error',
+                data: { id: 'abc-123' },
+            }),
+        ).rejects.toBe(networkError);
     });
 
     it('keeps simulation overrides available when real egress mode is enabled', async () => {
