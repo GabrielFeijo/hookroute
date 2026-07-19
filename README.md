@@ -140,7 +140,9 @@ http://localhost:3000/docs
 | `REDIS_URL`                        | Conexão Redis usada pelo BullMQ.                 | `redis://localhost:6379`                                       |
 | `WEBHOOK_SECRET`                   | Segredo opcional para validar assinatura HMAC.   | vazio                                                          |
 | `WEBHOOK_SIGNATURE_TOLERANCE_MS`   | Janela de tolerância contra replay attack.       | `300000`                                                       |
-| `EGRESS_TIMEOUT_MS`                | Timeout da entrega simulada.                     | `3000`                                                         |
+| `EGRESS_MODE`                      | Modo de entrega externa: `simulated` ou `real`.  | `simulated`                                                    |
+| `WEBHOOK_DESTINATION_BASE_URL`      | URL base do destino externo de webhooks.         | `https://example.com/webhooks`                                 |
+| `EGRESS_TIMEOUT_MS`                | Timeout da entrega externa.                      | `3000`                                                         |
 | `EGRESS_SIMULATED_LATENCY_MS`      | Latência padrão da entrega simulada.             | `50`                                                           |
 | `EGRESS_CIRCUIT_FAILURE_THRESHOLD` | Falhas consecutivas até abrir o circuit breaker. | `3`                                                            |
 | `EGRESS_CIRCUIT_OPEN_MS`           | Tempo em que o circuit breaker permanece aberto. | `30000`                                                        |
@@ -183,15 +185,28 @@ Resposta esperada:
 }
 ```
 
-### Simulação de egress
+### Entrega de egress
 
-O worker monta um destino com base no `eventType`:
+O worker monta um destino com base em `WEBHOOK_DESTINATION_BASE_URL` e no `eventType`:
 
 ```text
-https://example.com/webhooks/{eventType}
+{WEBHOOK_DESTINATION_BASE_URL}/{eventType}
 ```
 
-Para testar falhas, latência e circuit breaker, envie `simulate` dentro de `data`:
+Por padrão, `EGRESS_MODE=simulated` mantém a entrega simulada para desenvolvimento e testes. Para enviar para um webhook real, crie uma URL no webhook.site, RequestBin, n8n ou outro receptor HTTP e configure:
+
+```env
+EGRESS_MODE=real
+WEBHOOK_DESTINATION_BASE_URL=https://webhook.site/seu-id-unico
+```
+
+Depois reinicie o worker. Um evento `order.created` será enviado por `POST` para:
+
+```text
+https://webhook.site/seu-id-unico/order.created
+```
+
+Mesmo em modo real, você ainda pode testar falhas, latência e circuit breaker enviando `simulate` dentro de `data`:
 
 ```bash
 curl -X POST http://localhost:3000/api/ingestion/webhooks \

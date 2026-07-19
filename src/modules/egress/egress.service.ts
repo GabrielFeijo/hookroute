@@ -35,6 +35,7 @@ export class EgressService {
     private readonly defaultLatencyMs = Number(process.env.EGRESS_SIMULATED_LATENCY_MS ?? 50);
     private readonly circuitFailureThreshold = Number(process.env.EGRESS_CIRCUIT_FAILURE_THRESHOLD ?? 3);
     private readonly circuitOpenMs = Number(process.env.EGRESS_CIRCUIT_OPEN_MS ?? 30000);
+    private readonly mode = process.env.EGRESS_MODE ?? 'simulated';
     private readonly circuits = new Map<string, CircuitBreakerRecord>();
 
     async dispatch(destination: string, payload: unknown): Promise<EgressDispatchResult> {
@@ -48,13 +49,11 @@ export class EgressService {
         }
 
         const simulation = this.getSimulationOptions(payload);
-        const statusCode = simulation.statusCode ?? 200;
-        const delayMs = simulation.delayMs ?? this.defaultLatencyMs;
 
         this.logger.log(`Dispatching payload to ${destination}`);
 
         try {
-            await this.waitForDispatch(delayMs, this.defaultTimeoutMs);
+            const statusCode = await this.dispatchPayload(destination, payload, simulation);
             this.assertSuccessfulStatus(statusCode);
             this.recordSuccess(destination);
 
@@ -81,6 +80,46 @@ export class EgressService {
             consecutiveFailures: circuit.consecutiveFailures,
             openedUntil: circuit.openedUntil > Date.now() ? new Date(circuit.openedUntil).toISOString() : null,
         };
+    }
+
+    private async dispatchPayload(destination: string, payload: unknown, simulation: EgressSimulationOptions) {
+        if (this.mode === 'real' && !simulation.statusCode && !simulation.delayMs) {
+            return this.dispatchHttp(destination, payload);
+        }
+
+        const statusCode = simulation.statusCode ?? 200;
+        const delayMs = simulation.delayMs ?? this.defaultLatencyMs;
+        await this.waitForDispatch(delayMs, this.defaultTimeoutMs);
+
+        return statusCode;
+    }
+
+    private async dispatchHttp(destination: string, payload: unknown) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), this.defaultTimeoutMs);
+
+        try {
+            const response = await fetch(destination, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'User-Agent': 'HookRoute/0.1.0',
+                },
+                body: JSON.stringify(payload),
+                signal: controller.signal,
+            });
+
+            return response.status;
+        } catch (error) {
+            if (error instanceof Error && error.name === 'AbortError') {
+                throw new Error(`Egress dispatch timed out after ${this.defaultTimeoutMs}ms`);
+            }
+
+            throw error;
+        } finally {
+            clearTimeout(timeout);
+        }
     }
 
     private assertSuccessfulStatus(statusCode: number) {

@@ -1,6 +1,9 @@
 import { WebhookWorker } from './webhook.worker';
 
 describe('WebhookWorker', () => {
+    afterEach(() => {
+        delete process.env.WEBHOOK_DESTINATION_BASE_URL;
+    });
     const queueService = {
         mainQueueName: 'webhook-events',
         getConnectionOptions: jest.fn(),
@@ -39,6 +42,24 @@ describe('WebhookWorker', () => {
                 processed: true,
                 delivered: true,
             }),
+        );
+    });
+
+    it('uses a configured webhook destination base URL', async () => {
+        process.env.WEBHOOK_DESTINATION_BASE_URL = 'https://webhook.site/test-endpoint/';
+        const egressService = {
+            dispatch: jest.fn().mockResolvedValue({ dispatched: true }),
+        };
+        const worker = new WebhookWorker(egressService as any, queueService as any, eventAuditService as any);
+
+        await worker.process({
+            eventType: 'payment.captured',
+            data: { id: 'pay-123' },
+        });
+
+        expect(egressService.dispatch).toHaveBeenCalledWith(
+            'https://webhook.site/test-endpoint/payment.captured',
+            expect.objectContaining({ eventType: 'payment.captured' }),
         );
     });
 

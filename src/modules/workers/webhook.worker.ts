@@ -108,7 +108,10 @@ export class WebhookWorker implements OnModuleInit {
     }
 
     private buildDestination(eventType: string) {
-        return `https://example.com/webhooks/${eventType}`;
+        const destinationBaseUrl = process.env.WEBHOOK_DESTINATION_BASE_URL ?? 'https://example.com/webhooks';
+        const baseUrl = destinationBaseUrl.replace(/\/+$/, '');
+
+        return `${baseUrl}/${encodeURIComponent(eventType)}`;
     }
 
     shouldMoveToDeadLetterQueue(job: Pick<Job, 'attemptsMade' | 'opts'>) {

@@ -6,6 +6,8 @@ describe('EgressService', () => {
         delete process.env.EGRESS_SIMULATED_LATENCY_MS;
         delete process.env.EGRESS_CIRCUIT_FAILURE_THRESHOLD;
         delete process.env.EGRESS_CIRCUIT_OPEN_MS;
+        delete process.env.EGRESS_MODE;
+        jest.restoreAllMocks();
         jest.useRealTimers();
     });
 
@@ -47,6 +49,42 @@ describe('EgressService', () => {
                 data: { simulate: { statusCode: '500', delayMs: '1000' } },
             }),
         ).resolves.toEqual(expect.objectContaining({ statusCode: 200 }));
+    });
+
+    it('posts to the real destination when real egress mode is enabled', async () => {
+        process.env.EGRESS_MODE = 'real';
+        jest.spyOn(global, 'fetch').mockResolvedValue({ status: 202 } as Response);
+        const service = new EgressService();
+        const payload = { eventType: 'order.created', data: { id: 'abc-123' } };
+
+        await expect(service.dispatch('https://webhook.site/test/order.created', payload)).resolves.toEqual(
+            expect.objectContaining({
+                dispatched: true,
+                destination: 'https://webhook.site/test/order.created',
+                statusCode: 202,
+            }),
+        );
+        expect(global.fetch).toHaveBeenCalledWith(
+            'https://webhook.site/test/order.created',
+            expect.objectContaining({
+                method: 'POST',
+                body: JSON.stringify(payload),
+                headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+            }),
+        );
+    });
+
+    it('keeps simulation overrides available when real egress mode is enabled', async () => {
+        process.env.EGRESS_MODE = 'real';
+        const fetchSpy = jest.spyOn(global, 'fetch');
+        const service = new EgressService();
+
+        await expect(
+            service.dispatch('https://webhook.site/test/order.created', {
+                data: { simulate: { delayMs: 1, statusCode: 204 } },
+            }),
+        ).resolves.toEqual(expect.objectContaining({ statusCode: 204 }));
+        expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it.each([500, 503])('throws on destination server failures with status %i', async (statusCode) => {
