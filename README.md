@@ -318,7 +318,7 @@ npm run test:mutation:quick
 
 ### Testes atuais
 
-- Jest: 11 suítes e 84 testes.
+- Jest: 12 suítes e 88 testes.
 - Build NestJS validado.
 - Mutation testing com Stryker configurado no núcleo de negócio.
 
