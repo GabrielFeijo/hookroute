@@ -234,4 +234,18 @@ describe('EventAuditService', () => {
         expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status processing: database offline');
         loggerSpy.mockRestore();
     });
+
+    it('logs unknown persistence errors when the thrown value is not an Error', async () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        const prisma = createPrisma();
+        prisma.webhookEvent.update.mockRejectedValue('offline');
+        const service = new EventAuditService(prisma as any);
+
+        await service.markProcessing('event-1');
+
+        expect(loggerSpy).toHaveBeenCalledWith(
+            'Failed to persist webhook audit status processing: Unknown persistence error',
+        );
+        loggerSpy.mockRestore();
+    });
 });
