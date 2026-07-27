@@ -1,33 +1,157 @@
-# HookRoute Backend
+# 🚀 HookRoute - Backend de Webhooks Assíncronos
 
-Backend em NestJS para roteamento, auditoria e processamento assíncrono de webhooks. A aplicação recebe eventos HTTP com baixa latência, registra o ciclo de vida do webhook, publica o trabalho em uma fila Redis/BullMQ e processa tudo de forma assíncrona em um worker separado.
+> Backend NestJS para ingestão, roteamento, auditoria e processamento assíncrono de webhooks com fila Redis/BullMQ, PostgreSQL, replay operacional, DLQ e observabilidade.
 
-A proposta do HookRoute é demonstrar arquitetura backend moderna com separação real entre ingestão, fila, processamento, auditoria, observabilidade, segurança por assinatura HMAC e uma suíte de testes endurecida com mutation testing.
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue?logo=typescript)](https://www.typescriptlang.org/)
+[![NestJS](https://img.shields.io/badge/NestJS-11.1-red?logo=nestjs)](https://nestjs.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue?logo=postgresql)](https://www.postgresql.org/)
+[![Redis](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-blue?logo=docker)](https://www.docker.com/)
+[![Jest](https://img.shields.io/badge/Jest-30.4-C21325?logo=jest)](https://jestjs.io/)
 
-## Por que este projeto é interessante
+## 📋 Sobre o Projeto
 
-- Responde webhooks rapidamente com `202 Accepted`, mantendo a ingestão leve.
-- Processa eventos de forma assíncrona com BullMQ e Redis.
-- Persiste auditoria de lifecycle no PostgreSQL com Prisma.
-- Evita duplicidade com `eventId`/`idempotencyKey`.
-- Protege webhooks com assinatura HMAC opcional.
-- Simula egress externo com timeout, status HTTP e circuit breaker.
-- Expõe health check, métricas e Swagger.
-- Mantém mutation score em 100% no núcleo de negócio configurado.
+O **HookRoute** é um backend para receber webhooks com baixa latência, registrar auditoria do ciclo de vida do evento, publicar o processamento em fila e despachar a entrega em um worker separado. A ingestão responde rapidamente com `202 Accepted`, enquanto o processamento pesado fica isolado em BullMQ/Redis.
 
-## Stack
+A proposta do projeto é demonstrar uma arquitetura backend moderna, resiliente e fácil de operar, com separação real entre API, fila, worker, auditoria, egress, segurança e observabilidade.
 
-- Node.js + TypeScript
-- NestJS
-- BullMQ + Redis
-- PostgreSQL
-- Prisma 7
-- Swagger/OpenAPI
-- Jest
-- Stryker Mutator
-- Docker Compose
+### 🎯 Destaques Técnicos
 
-## Arquitetura
+- **Ingestão Leve**: valida payload mínimo, registra auditoria e responde `202 Accepted`.
+- **Processamento Assíncrono**: BullMQ com Redis, retries exponenciais e worker separado.
+- **Auditoria Persistente**: lifecycle completo salvo no PostgreSQL via Prisma.
+- **Idempotência**: deduplicação por `eventId` usando `idempotencyKey`.
+- **Replay Operacional**: reenfileiramento de eventos salvos pelo endpoint `POST /api/events/:id/replay`.
+- **Dead Letter Queue**: eventos com falha final são enviados para DLQ.
+- **Egress Resiliente**: modo simulado ou real, timeout e circuit breaker por destino.
+- **Segurança HMAC**: assinatura opcional com janela de tolerância contra replay attack.
+- **Observabilidade**: health checks, métricas de filas/eventos e Swagger.
+- **Qualidade Automatizada**: Jest, Biome, build NestJS e mutation testing com StrykerJS.
+
+---
+
+## 🌐 Demonstração Local
+
+| Serviço | URL | Descrição |
+| --- | --- | --- |
+| **API** | [localhost:3000/api](http://localhost:3000/api) | Prefixo principal da API HookRoute |
+| **Swagger** | [localhost:3000/docs](http://localhost:3000/docs) | Documentação OpenAPI |
+| **Health Check** | [localhost:3000/api/health](http://localhost:3000/api/health) | Saúde de banco e filas |
+| **Métricas** | [localhost:3000/api/metrics](http://localhost:3000/api/metrics) | Contadores de filas e eventos |
+| **PostgreSQL** | `localhost:5432` | Banco de dados local via Docker Compose |
+| **Redis** | `localhost:6379` | Broker BullMQ local via Docker Compose |
+
+---
+
+## 🚀 Início Rápido
+
+### Pré-requisitos
+
+Certifique-se de ter instalado:
+
+- [Node.js](https://nodejs.org/) 22 ou superior
+- npm
+- [Docker](https://www.docker.com/get-started)
+- [Docker Compose](https://docs.docker.com/compose/)
+
+### Instalação
+
+1. **Clone o repositório**
+
+   ```bash
+   git clone https://github.com/GabrielFeijo/hookroute.git
+   cd hookroute
+   ```
+
+2. **Instale as dependências**
+
+   ```bash
+   npm install
+   ```
+
+3. **Configure as variáveis de ambiente**
+
+   ```bash
+   cp .env.example .env
+   ```
+
+4. **Suba PostgreSQL e Redis**
+
+   ```bash
+   docker compose up -d
+   ```
+
+5. **Gere o Prisma Client**
+
+   ```bash
+   npx prisma generate
+   ```
+
+6. **Aplique as migrações**
+
+   ```bash
+   npx prisma migrate deploy
+   ```
+
+7. **Inicie API e worker em terminais separados**
+
+   ```bash
+   npm run start:dev:api
+   ```
+
+   ```bash
+   npm run start:dev:worker
+   ```
+
+8. **Acesse a documentação**
+
+   Abra [http://localhost:3000/docs](http://localhost:3000/docs) no navegador.
+
+> **Nota:** `npm run start:dev` também inicia a aplicação em modo watch, mas para operação local mais próxima de produção prefira API e worker separados.
+
+---
+
+## 📦 Estrutura do Projeto
+
+```text
+hookroute/
+├── prisma/
+│   ├── schema.prisma              # Modelo WebhookEvent e configuração Prisma
+│   └── migrations/                # Histórico de migrações PostgreSQL
+│
+├── src/
+│   ├── common/
+│   │   ├── http/                  # Correlation ID middleware
+│   │   └── logger/                # Logger estruturado
+│   │
+│   ├── modules/
+│   │   ├── egress/                # Dispatch externo, simulação e circuit breaker
+│   │   ├── events/                # Auditoria, consultas, failures e replay
+│   │   ├── ingestion/             # Recepção, validação, HMAC e publicação na fila
+│   │   ├── observability/         # Health checks e métricas operacionais
+│   │   ├── prisma/                # PrismaService e conexão com PostgreSQL
+│   │   ├── queue/                 # BullMQ, fila principal, DLQ e métricas
+│   │   └── workers/               # Worker de processamento de webhooks
+│   │
+│   ├── api-main.ts                # Entrada dedicada da API
+│   ├── worker-main.ts             # Entrada dedicada do worker
+│   ├── bootstrap-http.ts          # Bootstrap HTTP, Swagger, CORS e pipes
+│   ├── api-app.module.ts          # Módulos da API
+│   ├── worker-app.module.ts       # Módulos do worker
+│   └── main.ts                    # Entrada agregada
+│
+├── docker-compose.yml             # PostgreSQL e Redis locais
+├── package.json
+├── nest-cli.json
+├── jest.config.js
+├── stryker.config.json
+├── biome.json
+└── README.md
+```
+
+---
+
+## 🧱 Arquitetura
 
 ```text
 Client / Webhook Provider
@@ -49,22 +173,24 @@ Worker Process
 Egress Service + Circuit Breaker
         |
         v
-External Destination Simulation
+External Destination
 ```
 
-### Módulos principais
+### Módulos Principais
 
-| Módulo          | Responsabilidade                                                                   |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `ingestion`     | Receber webhooks, validar payload mínimo, aplicar idempotência e publicar na fila. |
-| `queue`         | Encapsular BullMQ, fila principal, DLQ e métricas de fila.                         |
-| `workers`       | Processar jobs, atualizar lifecycle e mover falhas finais para DLQ.                |
-| `events`        | Consultar e persistir auditoria dos eventos recebidos.                             |
-| `egress`        | Simular entrega externa com latência, status HTTP, timeout e circuit breaker.      |
-| `observability` | Expor health check e métricas operacionais.                                        |
-| `prisma`        | Conectar a aplicação ao PostgreSQL via Prisma Client.                              |
+| Módulo | Responsabilidade |
+| --- | --- |
+| `ingestion` | Recebe webhooks, valida payload mínimo, aplica HMAC opcional, deduplica por `eventId` e publica na fila. |
+| `queue` | Encapsula BullMQ, fila principal `webhook-events`, DLQ `webhook-events-dlq` e métricas. |
+| `workers` | Processa jobs, atualiza lifecycle, executa egress e move falhas finais para DLQ. |
+| `events` | Consulta eventos, lista falhas, persiste auditoria e reenfileira eventos salvos. |
+| `egress` | Entrega payloads em modo simulado ou real, com timeout e circuit breaker. |
+| `observability` | Expõe health checks e métricas operacionais. |
+| `prisma` | Conecta NestJS ao PostgreSQL usando Prisma Client gerado em `generated/prisma`. |
 
-## Lifecycle dos eventos
+---
+
+## 🔄 Lifecycle dos Eventos
 
 Cada webhook pode passar pelos seguintes estados:
 
@@ -77,79 +203,21 @@ received -> queued -> processing -> delivered
 
 A tabela `WebhookEvent` registra:
 
-- `eventType`
-- `provider`
-- `jobId`
-- `idempotencyKey`
-- `payload`
-- `status`
-- `lastError`
-- `createdAt`
-- `updatedAt`
+| Campo | Descrição |
+| --- | --- |
+| `id` | Identificador interno de auditoria. |
+| `eventType` | Tipo do evento recebido. |
+| `provider` | Origem do evento. |
+| `jobId` | ID do job BullMQ associado. |
+| `idempotencyKey` | Chave única derivada de `eventId`. |
+| `payload` | Payload persistido para auditoria e replay. |
+| `status` | Estado atual do lifecycle. |
+| `lastError` | Último erro registrado. |
+| `createdAt` / `updatedAt` | Datas de criação e atualização. |
 
-## Pré-requisitos
+---
 
-- Node.js 22+
-- Docker e Docker Compose
-- npm
-
-## Como executar localmente
-
-1. Instale as dependências:
-
-```bash
-npm install
-```
-
-2. Crie o arquivo `.env` a partir do exemplo:
-
-```bash
-cp .env.example .env
-```
-
-3. Suba PostgreSQL e Redis:
-
-```bash
-docker compose up -d
-```
-
-4. Gere o Prisma Client:
-
-```bash
-npx prisma generate
-```
-
-5. Rode a aplicação em modo desenvolvimento:
-
-```bash
-npm run start:dev
-```
-
-6. Acesse a documentação Swagger:
-
-```text
-http://localhost:3000/docs
-```
-
-## Variáveis de ambiente
-
-A API e o worker carregam automaticamente o arquivo `.env` na raiz do projeto ao iniciar. Depois de alterar qualquer variável, reinicie os processos `start:dev:api` e `start:dev:worker`.
-
-| Variável                           | Descrição                                        | Default                                                        |
-| ---------------------------------- | ------------------------------------------------ | -------------------------------------------------------------- |
-| `PORT`                             | Porta HTTP da API.                               | `3000`                                                         |
-| `DATABASE_URL`                     | Conexão PostgreSQL usada pelo Prisma.            | `postgresql://postgres:postgres@localhost:5432/hookroute` |
-| `REDIS_URL`                        | Conexão Redis usada pelo BullMQ.                 | `redis://localhost:6379`                                       |
-| `WEBHOOK_SECRET`                   | Segredo opcional para validar assinatura HMAC.   | vazio                                                          |
-| `WEBHOOK_SIGNATURE_TOLERANCE_MS`   | Janela de tolerância contra replay attack.       | `300000`                                                       |
-| `EGRESS_MODE`                      | Modo de entrega externa: `simulated` ou `real`.  | `simulated`                                                    |
-| `WEBHOOK_DESTINATION_BASE_URL`      | URL base do destino externo de webhooks.         | `https://example.com/webhooks`                                 |
-| `EGRESS_TIMEOUT_MS`                | Timeout da entrega externa.                      | `3000`                                                         |
-| `EGRESS_SIMULATED_LATENCY_MS`      | Latência padrão da entrega simulada.             | `50`                                                           |
-| `EGRESS_CIRCUIT_FAILURE_THRESHOLD` | Falhas consecutivas até abrir o circuit breaker. | `3`                                                            |
-| `EGRESS_CIRCUIT_OPEN_MS`           | Tempo em que o circuit breaker permanece aberto. | `30000`                                                        |
-
-## Endpoints
+## 🔌 Endpoints
 
 ### Ingestion
 
@@ -158,8 +226,6 @@ POST /api/ingestion/webhooks
 ```
 
 Recebe um webhook, valida a estrutura mínima, registra auditoria e publica um job na fila.
-
-Exemplo:
 
 ```bash
 curl -X POST http://localhost:3000/api/ingestion/webhooks \
@@ -178,24 +244,46 @@ Resposta esperada:
 
 ```json
 {
-	"accepted": true,
-	"duplicate": false,
-	"statusCode": 202,
-	"message": "Payload received and queued for downstream processing.",
-	"jobId": "...",
-	"eventId": "..."
+  "accepted": true,
+  "duplicate": false,
+  "statusCode": 202,
+  "message": "Payload received and queued for downstream processing.",
+  "jobId": "...",
+  "eventId": "..."
 }
 ```
 
-### Entrega de egress
+### Eventos
 
-O worker monta um destino com base em `WEBHOOK_DESTINATION_BASE_URL` e no `eventType`:
+```http
+GET /api/events
+GET /api/events/failures
+GET /api/events/:id
+POST /api/events/:id/replay
+```
+
+Use esses endpoints para listar auditoria, consultar payloads persistidos, encontrar falhas ou reenfileirar eventos salvos para uma nova tentativa de processamento.
+
+### Observabilidade
+
+```http
+GET /api/health
+GET /api/metrics
+```
+
+O health check verifica dependências críticas. As métricas consolidam contadores de filas e quantidade de eventos por status.
+
+---
+
+## 📨 Entrega de Egress
+
+O worker monta o destino final com base em `WEBHOOK_DESTINATION_BASE_URL` e `eventType`:
 
 ```text
 {WEBHOOK_DESTINATION_BASE_URL}/{eventType}
 ```
 
-Por padrão, `EGRESS_MODE=simulated` mantém a entrega simulada para desenvolvimento e testes. Para enviar para um webhook real, crie uma URL no webhook.site, RequestBin, n8n ou outro receptor HTTP e configure:
+Por padrão, `EGRESS_MODE=simulated` mantém a entrega simulada para desenvolvimento e testes. Para enviar para um webhook real, configure:
 
 ```env
 EGRESS_MODE=real
@@ -208,7 +296,7 @@ Depois reinicie o worker. Um evento `order.created` será enviado por `POST` par
 https://webhook.site/seu-id-unico/order.created
 ```
 
-Mesmo em modo real, você ainda pode testar falhas, latência e circuit breaker enviando `simulate` dentro de `data`:
+Mesmo em modo real, você pode simular falhas, latência e circuit breaker enviando `simulate` dentro de `data`:
 
 ```bash
 curl -X POST http://localhost:3000/api/ingestion/webhooks \
@@ -225,50 +313,9 @@ curl -X POST http://localhost:3000/api/ingestion/webhooks \
   }'
 ```
 
-### Eventos
+---
 
-```http
-GET /api/events
-GET /api/events/failures
-GET /api/events/:id
-POST /api/events/:id/replay
-```
-
-Use esses endpoints para inspecionar auditoria, filtrar eventos por status, tipo, job, consultar falhas persistentes e reenfileirar um evento salvo para nova tentativa de processamento.
-
-### Replay operacional
-
-Quando um evento falhar ou cair em DLQ, reenfileire o payload salvo:
-
-```bash
-curl -X POST http://localhost:3000/api/events/<event-id>/replay
-```
-
-A resposta confirma que uma nova tentativa foi colocada na fila:
-
-```json
-{
-  "replayed": true,
-  "eventId": "event-1",
-  "jobId": "job-2",
-  "jobName": "webhook-event",
-  "statusCode": 202,
-  "message": "Event replay queued for downstream processing."
-}
-```
-
-Esse endpoint transforma o HookRoute em uma ferramenta operacional: além de receber e auditar webhooks, ele permite recuperar eventos problemáticos sem inserir dados manualmente na fila.
-
-### Observabilidade
-
-```http
-GET /api/health
-GET /api/metrics
-```
-
-O health check verifica banco e filas. As métricas consolidam estado das filas e quantidade de eventos por status.
-
-## Assinatura HMAC
+## 🔐 Assinatura HMAC
 
 Quando `WEBHOOK_SECRET` estiver definido, a API espera os headers:
 
@@ -285,54 +332,116 @@ A assinatura é calculada sobre:
 
 Isso protege contra payload adulterado e reduz risco de replay usando a tolerância configurada em `WEBHOOK_SIGNATURE_TOLERANCE_MS`.
 
-## Processos separados
+---
 
-A aplicação pode rodar API e worker juntos ou separados.
+## 🔧 Configuração de Ambiente
+
+A API e o worker carregam automaticamente o arquivo `.env` na raiz do projeto ao iniciar. Depois de alterar qualquer variável, reinicie os processos `start:dev:api` e `start:dev:worker`.
+
+```env
+PORT=3000
+NODE_ENV=development
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/hookroute?schema=public
+REDIS_URL=redis://localhost:6379
+WEBHOOK_SECRET=
+WEBHOOK_SIGNATURE_TOLERANCE_MS=300000
+
+EGRESS_MODE=simulated
+WEBHOOK_DESTINATION_BASE_URL=https://example.com/webhooks
+EGRESS_TIMEOUT_MS=3000
+EGRESS_SIMULATED_LATENCY_MS=50
+EGRESS_CIRCUIT_FAILURE_THRESHOLD=3
+EGRESS_CIRCUIT_OPEN_MS=30000
+```
+
+| Variável | Descrição |
+| --- | --- |
+| `PORT` | Porta HTTP da API. |
+| `DATABASE_URL` | Conexão PostgreSQL usada pelo Prisma. |
+| `REDIS_URL` | Conexão Redis usada pelo BullMQ. |
+| `WEBHOOK_SECRET` | Segredo opcional para validar assinatura HMAC. |
+| `WEBHOOK_SIGNATURE_TOLERANCE_MS` | Janela de tolerância contra replay attack. |
+| `EGRESS_MODE` | Modo de entrega externa: `simulated` ou `real`. |
+| `WEBHOOK_DESTINATION_BASE_URL` | URL base do destino externo de webhooks. |
+| `EGRESS_TIMEOUT_MS` | Timeout da entrega externa. |
+| `EGRESS_SIMULATED_LATENCY_MS` | Latência padrão da entrega simulada. |
+| `EGRESS_CIRCUIT_FAILURE_THRESHOLD` | Falhas consecutivas até abrir o circuit breaker. |
+| `EGRESS_CIRCUIT_OPEN_MS` | Tempo em que o circuit breaker permanece aberto. |
+
+---
+
+## 📊 Tecnologias Utilizadas
+
+| Tecnologia | Versão | Uso |
+| --- | --- | --- |
+| NestJS | 11.1 | Framework backend |
+| TypeScript | 6.0 | Type safety |
+| BullMQ | 5.80 | Filas, retries e DLQ |
+| Redis | 7 | Broker das filas |
+| PostgreSQL | 16 | Persistência de auditoria |
+| Prisma | 7.8 | ORM e migrations |
+| Swagger/OpenAPI | 11.4 | Documentação da API |
+| class-validator | 0.15 | Validação de DTOs |
+| dotenv | 17.4 | Carregamento de ambiente |
+| Jest | 30.4 | Testes unitários |
+| StrykerJS | 9.6 | Mutation testing |
+| Biome | 2.5 | Formatação e verificação estática |
+| Docker Compose | - | Infra local |
+
+---
+
+## 📝 Scripts Disponíveis
 
 ```bash
-npm run start
-npm run start:dev
+# Desenvolvimento
+npm run start:dev           # Inicia a aplicação em watch mode
+npm run start:dev:api       # Inicia apenas a API em watch mode
+npm run start:dev:worker    # Inicia apenas o worker em watch mode
+
+# Produção local
+npm run build               # Gera Prisma Client, limpa dist e compila NestJS
+npm run start               # Executa dist/src/main
+npm run start:api           # Executa dist/src/api-main
+npm run start:worker        # Executa dist/src/worker-main
+
+# Prisma
+npm run prisma:generate     # Gera Prisma Client
+
+# Qualidade
+npm run check               # Executa Biome em modo verificação
+npm run check:fix           # Aplica correções seguras do Biome
+npm run format              # Formata o projeto com Biome
+npm run quality:check       # Biome + Jest em série + build
+npm run quality:fix         # Aplica correções do Biome
+
+# Testes
+npm test                    # Executa testes unitários
+npm run test:watch          # Executa Jest em modo watch
+npm run test:cov            # Executa testes com cobertura
+npm run test:mutation       # Executa Stryker completo
+npm run test:mutation:quick # Executa Stryker em alvo menor
 ```
 
-Para escalar como serviços independentes:
+---
 
-```bash
-npm run start:api
-npm run start:worker
-npm run start:dev:api
-npm run start:dev:worker
-```
+## 🧪 Fluxo de Teste Real
 
-Em produção, prefira API e worker separados para escalar ingestão e processamento de forma independente.
+1. Suba PostgreSQL e Redis com `docker compose up -d`.
+2. Inicie a API com `npm run start:dev:api`.
+3. Inicie o worker com `npm run start:dev:worker`.
+4. Envie um webhook para `POST /api/ingestion/webhooks`.
+5. Verifique o retorno `202 Accepted` com `jobId` e `eventId`.
+6. Consulte `GET /api/events` para acompanhar o lifecycle.
+7. Envie um payload com `data.simulate.statusCode=503` para forçar falha.
+8. Consulte `GET /api/events/failures` para localizar eventos problemáticos.
+9. Reenfileire um evento com `POST /api/events/:id/replay`.
+10. Acompanhe filas e eventos por `GET /api/metrics`.
 
-## Qualidade
+---
 
-Comandos principais:
+## 🧬 Mutation Testing
 
-```bash
-npm test -- --runInBand
-npm run build
-npm run test:mutation
-npm run test:mutation:quick
-```
-
-### Testes atuais
-
-- Jest: 12 suítes e 88 testes.
-- Build NestJS validado.
-- Mutation testing com Stryker configurado no núcleo de negócio.
-
-### Stryker Mutator
-
-O projeto mantém mutation score de 100% no escopo configurado:
-
-```text
-All files: 100.00%
-Survived: 0
-No coverage: 0
-```
-
-Relatórios gerados:
+O projeto usa StrykerJS para endurecer o núcleo de negócio. Relatórios gerados:
 
 ```text
 reports/mutation/mutation.html
@@ -340,60 +449,19 @@ reports/mutation/mutation.json
 reports/stryker-incremental.json
 ```
 
-O modo incremental está ativo para reaproveitar resultados de mutantes já avaliados:
+O modo incremental reaproveita resultados de mutantes já avaliados:
 
 ```json
 {
-	"incremental": true,
-	"incrementalFile": "reports/stryker-incremental.json"
+  "incremental": true,
+  "incrementalFile": "reports/stryker-incremental.json"
 }
 ```
 
-## Scripts
+---
 
-| Comando                       | Descrição                                           |
-| ----------------------------- | --------------------------------------------------- |
-| `npm run start:dev`           | Sobe a aplicação em watch mode.                     |
-| `npm run start:dev:api`       | Sobe apenas a API em watch mode.                    |
-| `npm run start:dev:worker`    | Sobe apenas o worker em watch mode.                 |
-| `npm run build`               | Compila a aplicação NestJS.                         |
-| `npm test -- --runInBand`     | Executa a suíte Jest em série.                      |
-| `npm run test:mutation`       | Executa Stryker completo com cache incremental.     |
-| `npm run test:mutation:quick` | Executa Stryker em alvo menor para feedback rápido. |
-
-## Estrutura de pastas
-
-```text
-src/
-  common/
-    http/
-  modules/
-    egress/
-    events/
-    ingestion/
-    observability/
-    prisma/
-    queue/
-    workers/
-prisma/
-  schema.prisma
-generated/
-  prisma/
-reports/
-  mutation/
-```
-
-## Notas de geração
+## 📌 Notas de Geração
 
 O Prisma Client é gerado fora de `src`, em `generated/prisma`, para manter o código de aplicação separado de artefatos gerados. Durante o build, o Nest copia esse client para `dist/generated/prisma`, preservando os imports em runtime.
 
-## Destaques técnicos
-
-- Ingestão fina e rápida, sem processamento pesado na request.
-- Idempotência por `eventId` para evitar jobs duplicados.
-- Auditoria persistente de cada transição relevante.
-- Replay operacional para reenfileirar eventos salvos por ID.
-- DLQ para falhas finais após retries.
-- Circuit breaker por destino para evitar chamadas repetidas quando o egress falha.
-- Health e métricas prontos para operação local.
-- Mutation testing como gate de qualidade com threshold 100.
+Em produção, prefira API e worker separados para escalar ingestão e processamento de forma independente.
