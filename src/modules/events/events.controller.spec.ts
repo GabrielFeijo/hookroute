@@ -1,7 +1,14 @@
 import { NotFoundException } from '@nestjs/common';
+import { ListEventsQueryDto } from './dto/list-events-query.dto';
 import { EventsController } from './events.controller';
 
 describe('EventsController', () => {
+    it('keeps query DTO metadata available for runtime validation', () => {
+        const [queryType] = Reflect.getMetadata('design:paramtypes', EventsController.prototype, 'list');
+
+        expect(queryType).toBe(ListEventsQueryDto);
+    });
+
     it('lists events through the audit service', async () => {
         const eventAuditService = {
             listEvents: jest.fn().mockResolvedValue({ total: 0, limit: 25, offset: 0, items: [] }),

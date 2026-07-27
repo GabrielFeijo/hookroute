@@ -1,7 +1,7 @@
 import { Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { EventReplayResponseDto } from './dto/event-replay-response.dto';
-import type { ListEventsQueryDto } from './dto/list-events-query.dto';
+import { ListEventsQueryDto } from './dto/list-events-query.dto';
 import { ListEventsResponseDto, WebhookEventResponseDto } from './dto/webhook-event-response.dto';
 import { EventAuditService } from './event-audit.service';
 import { EventReplayService } from './event-replay.service';
