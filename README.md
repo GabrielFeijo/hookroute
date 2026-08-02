@@ -188,6 +188,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/hookroute?schema=publ
 REDIS_URL=redis://localhost:6379
 WEBHOOK_SECRET=
 WEBHOOK_SIGNATURE_TOLERANCE_MS=300000
+ADMIN_API_KEY=change-this-local-admin-api-key-0001
 
 EGRESS_MODE=simulated
 WEBHOOK_DESTINATION_BASE_URL=https://example.com/webhooks
@@ -204,6 +205,7 @@ EGRESS_CIRCUIT_OPEN_MS=30000
 | `REDIS_URL` | Conexão Redis usada pelo BullMQ. |
 | `WEBHOOK_SECRET` | Segredo opcional para validar assinatura HMAC. |
 | `WEBHOOK_SIGNATURE_TOLERANCE_MS` | Janela de tolerância contra replay attack. |
+| `ADMIN_API_KEY` | Chave enviada em `x-admin-api-key` para acessar eventos, replay e métricas. |
 | `EGRESS_MODE` | Modo de entrega externa: `simulated` ou `real`. |
 | `WEBHOOK_DESTINATION_BASE_URL` | URL base do destino externo de webhooks. |
 | `EGRESS_TIMEOUT_MS` | Timeout da entrega externa. |
