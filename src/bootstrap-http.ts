@@ -8,6 +8,7 @@ import type { RawBodyRequest } from './modules/ingestion/security/webhook-signat
 
 export async function bootstrapHttp(module: Type<unknown>) {
     const app = await NestFactory.create(module, { rawBody: true });
+    app.enableShutdownHooks();
     app.setGlobalPrefix('api');
     app.enableCors();
     app.use(correlationIdMiddleware);
@@ -30,6 +31,10 @@ export async function bootstrapHttp(module: Type<unknown>) {
         .setTitle('HookRoute Backend')
         .setDescription('API para ingestão, fila e processamento de eventos webhooks com NestJS e BullMQ.')
         .setVersion('1.0')
+        .addApiKey(
+            { type: 'apiKey', name: 'x-admin-api-key', in: 'header', description: 'Administrative API key.' },
+            'admin-api-key',
+        )
         .addTag('ingestion', 'Recepção e publicação de eventos em fila')
         .addTag('events', 'Inspeção de eventos e falhas')
         .addTag('observability', 'Health checks e métricas operacionais')

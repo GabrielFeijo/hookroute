@@ -1,5 +1,6 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { AdminApiKeyGuard } from '../../common/security/admin-api-key.guard';
 import { ObservabilityService } from './observability.service';
 
 @ApiTags('observability')
@@ -15,8 +16,11 @@ export class ObservabilityController {
     }
 
     @Get('metrics')
+    @UseGuards(AdminApiKeyGuard)
+    @ApiSecurity('admin-api-key')
     @ApiOperation({ summary: 'Retorna métricas básicas de filas e eventos' })
     @ApiResponse({ status: 200, description: 'Métricas operacionais em JSON.' })
+    @ApiResponse({ status: 401, description: 'Chave administrativa ausente ou inválida.' })
     async metrics() {
         return this.observabilityService.metrics();
     }

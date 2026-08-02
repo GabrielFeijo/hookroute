@@ -13,6 +13,7 @@ jest.mock('@nestjs/swagger', () => {
         setTitle: jest.fn().mockReturnThis(),
         setDescription: jest.fn().mockReturnThis(),
         setVersion: jest.fn().mockReturnThis(),
+        addApiKey: jest.fn().mockReturnThis(),
         addTag: jest.fn().mockReturnThis(),
         build: jest.fn().mockReturnValue({ title: 'HookRoute Backend' }),
     }));
@@ -29,6 +30,7 @@ jest.mock('@nestjs/swagger', () => {
 describe('bootstrapHttp', () => {
     const createApp = () => ({
         setGlobalPrefix: jest.fn(),
+        enableShutdownHooks: jest.fn(),
         enableCors: jest.fn(),
         use: jest.fn(),
         useGlobalPipes: jest.fn(),
@@ -50,6 +52,7 @@ describe('bootstrapHttp', () => {
 
         expect(NestFactory.create).toHaveBeenCalledWith(TestModule, { rawBody: true });
         expect(app.setGlobalPrefix).toHaveBeenCalledWith('api');
+        expect(app.enableShutdownHooks).toHaveBeenCalled();
         expect(app.enableCors).toHaveBeenCalled();
         expect(app.useGlobalPipes).toHaveBeenCalledWith(expect.objectContaining({}));
         expect(SwaggerModule.createDocument).toHaveBeenCalledWith(app, { title: 'HookRoute Backend' });
