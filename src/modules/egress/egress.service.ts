@@ -83,7 +83,7 @@ export class EgressService {
     }
 
     private async dispatchPayload(destination: string, payload: unknown, simulation: EgressSimulationOptions) {
-        if (this.mode === 'real' && !simulation.statusCode && !simulation.delayMs) {
+        if (this.mode === 'real') {
             return this.dispatchHttp(destination, payload);
         }
 

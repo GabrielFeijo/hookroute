@@ -123,17 +123,20 @@ describe('EgressService', () => {
         ).rejects.toBe(networkError);
     });
 
-    it('keeps simulation overrides available when real egress mode is enabled', async () => {
+    it('ignores untrusted simulation overrides when real egress mode is enabled', async () => {
         process.env.EGRESS_MODE = 'real';
-        const fetchSpy = jest.spyOn(global, 'fetch');
+        const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({ status: 202 } as Response);
         const service = new EgressService();
 
         await expect(
             service.dispatch('https://webhook.site/test/order.created', {
                 data: { simulate: { delayMs: 1, statusCode: 204 } },
             }),
-        ).resolves.toEqual(expect.objectContaining({ statusCode: 204 }));
-        expect(fetchSpy).not.toHaveBeenCalled();
+        ).resolves.toEqual(expect.objectContaining({ statusCode: 202 }));
+        expect(fetchSpy).toHaveBeenCalledWith(
+            'https://webhook.site/test/order.created',
+            expect.objectContaining({ method: 'POST' }),
+        );
     });
 
     it.each([500, 503])('throws on destination server failures with status %i', async (statusCode) => {
