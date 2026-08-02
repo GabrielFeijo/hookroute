@@ -77,7 +77,7 @@ describe('bootstrapHttp', () => {
             rawBody: Buffer.from(JSON.stringify({ eventType: 'order.created' })),
         });
         expect(next).toHaveBeenCalled();
-        expect(app.listen).toHaveBeenCalledWith(3000);
+        expect(app.listen).toHaveBeenCalledWith(8080);
     });
 
     it('leaves an existing rawBody untouched', async () => {

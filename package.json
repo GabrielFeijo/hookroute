@@ -14,7 +14,6 @@
         "start:dev:api": "nest start --watch --entryFile api-main",
         "start:dev:worker": "nest start --watch --entryFile worker-main",
         "test:mutation": "stryker run",
-        "test:mutation:quick": "stryker run --mutate src/modules/ingestion/security/webhook-signature.service.ts",
         "prisma:generate": "prisma generate",
         "check": "biome check .",
         "check:fix": "biome check --write .",
