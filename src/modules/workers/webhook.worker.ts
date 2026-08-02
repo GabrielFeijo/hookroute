@@ -1,11 +1,11 @@
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { type Job, Worker } from 'bullmq';
 import { EgressService } from '../egress/egress.service';
 import { EventAuditService } from '../events/event-audit.service';
 import { QueueService } from '../queue/queue.service';
 
 @Injectable()
-export class WebhookWorker implements OnModuleInit {
+export class WebhookWorker implements OnModuleInit, OnModuleDestroy {
     private readonly logger = new Logger(WebhookWorker.name);
     private worker?: Worker;
 
@@ -17,6 +17,10 @@ export class WebhookWorker implements OnModuleInit {
 
     onModuleInit() {
         this.start();
+    }
+
+    async onModuleDestroy() {
+        await this.worker?.close();
     }
 
     start() {

@@ -1,4 +1,5 @@
 const mockWorkerOn = jest.fn();
+const mockWorkerClose = jest.fn();
 const mockWorkerConstructor = jest.fn();
 
 jest.mock('bullmq', () => ({
@@ -6,6 +7,7 @@ jest.mock('bullmq', () => ({
         mockWorkerConstructor(queueName, processor, options);
         return {
             on: mockWorkerOn,
+            close: mockWorkerClose,
         };
     }),
 }));
@@ -136,6 +138,18 @@ describe('WebhookWorker', () => {
         completedHandler({ id: 'job-1' });
 
         expect(loggerSpy).toHaveBeenCalledWith('Job job-1 completed successfully');
+    });
+
+    it('closes the BullMQ worker during application shutdown', async () => {
+        mockWorkerClose.mockResolvedValue(undefined);
+        const worker = new WebhookWorker({ dispatch: jest.fn() } as any, queueService as any, eventAuditService as any);
+
+        await worker.onModuleDestroy();
+        expect(mockWorkerClose).not.toHaveBeenCalled();
+
+        worker.start();
+        await worker.onModuleDestroy();
+        expect(mockWorkerClose).toHaveBeenCalled();
     });
 
     it('ignores failed events without a job', async () => {
