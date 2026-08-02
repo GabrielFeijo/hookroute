@@ -34,13 +34,6 @@ describe('EventReplayService', () => {
                 jobId: 'job-1',
                 jobName: 'webhook-event',
                 statusCode: 202,
-                payload: expect.objectContaining({
-                    eventType: 'order.created',
-                    data: { id: 'abc-123' },
-                    source: 'ingestion-api',
-                    auditEventId: 'event-1',
-                    idempotencyKey: 'evt_123',
-                }),
             }),
         );
         expect(queueService.enqueue).toHaveBeenCalledWith(
@@ -61,10 +54,12 @@ describe('EventReplayService', () => {
             payload: { eventType: 'order.created', data: { id: 'abc-123' } },
         });
 
-        await expect(service.replay('event-1')).resolves.toEqual(
-            expect.objectContaining({
-                payload: expect.objectContaining({ source: 'event-replay' }),
-            }),
+        await service.replay('event-1');
+
+        expect(eventAuditService.markQueued).toHaveBeenCalledWith(
+            'event-1',
+            'job-1',
+            expect.objectContaining({ source: 'event-replay' }),
         );
     });
 

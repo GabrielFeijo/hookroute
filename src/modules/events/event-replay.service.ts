@@ -9,7 +9,6 @@ export type EventReplayResult = {
     jobName: string;
     statusCode: 202;
     message: string;
-    payload: WebhookAuditPayload;
 };
 
 @Injectable()
@@ -37,7 +36,6 @@ export class EventReplayService {
             jobName: queueResult.jobName,
             statusCode: 202,
             message: 'Event replay queued for downstream processing.',
-            payload,
         };
     }
 
