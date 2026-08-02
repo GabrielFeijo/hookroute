@@ -8,7 +8,6 @@ describe('EventAuditService', () => {
             count: jest.fn(),
             findMany: jest.fn(),
             findUnique: jest.fn(),
-            findFirst: jest.fn(),
             create: jest.fn(),
             update: jest.fn(),
         },
@@ -103,8 +102,9 @@ describe('EventAuditService', () => {
 
     it('looks up events by id and idempotency key', async () => {
         const prisma = createPrisma();
-        prisma.webhookEvent.findUnique.mockResolvedValue({ id: 'event-1' });
-        prisma.webhookEvent.findFirst.mockResolvedValue({ id: 'event-2' });
+        prisma.webhookEvent.findUnique
+            .mockResolvedValueOnce({ id: 'event-1' })
+            .mockResolvedValueOnce({ id: 'event-2' });
         const service = new EventAuditService(prisma as any);
 
         await expect(service.getEventById('event-1')).resolves.toEqual({ id: 'event-1' });
@@ -112,7 +112,7 @@ describe('EventAuditService', () => {
         await expect(service.getEventByIdempotencyKey(undefined)).resolves.toBeUndefined();
 
         expect(prisma.webhookEvent.findUnique).toHaveBeenCalledWith({ where: { id: 'event-1' } });
-        expect(prisma.webhookEvent.findFirst).toHaveBeenCalledWith({ where: { idempotencyKey: 'evt_123' } });
+        expect(prisma.webhookEvent.findUnique).toHaveBeenLastCalledWith({ where: { idempotencyKey: 'evt_123' } });
     });
 
     it('records received events with provider, idempotency and serialized payload', async () => {
@@ -120,7 +120,7 @@ describe('EventAuditService', () => {
         prisma.webhookEvent.create.mockResolvedValue({ id: 'event-1' });
         const service = new EventAuditService(prisma as any);
 
-        await expect(service.recordReceived(payload)).resolves.toEqual({ id: 'event-1' });
+        await expect(service.recordReceived(payload)).resolves.toEqual({ event: { id: 'event-1' }, created: true });
 
         expect(prisma.webhookEvent.create).toHaveBeenCalledWith({
             data: {
@@ -133,14 +133,38 @@ describe('EventAuditService', () => {
         });
     });
 
-    it('does not break ingestion when recordReceived persistence fails', async () => {
+    it('propagates recordReceived persistence failures', async () => {
         const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
         const prisma = createPrisma();
         prisma.webhookEvent.create.mockRejectedValue(new Error('database offline'));
         const service = new EventAuditService(prisma as any);
 
-        await expect(service.recordReceived(payload)).resolves.toBeUndefined();
+        await expect(service.recordReceived(payload)).rejects.toThrow('database offline');
         expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status received: database offline');
+        loggerSpy.mockRestore();
+    });
+
+    it('returns the existing event after an idempotency race', async () => {
+        const prisma = createPrisma();
+        const existingEvent = { id: 'event-1', idempotencyKey: 'evt_123' };
+        prisma.webhookEvent.create.mockRejectedValue({ code: 'P2002' });
+        prisma.webhookEvent.findUnique.mockResolvedValue(existingEvent);
+        const service = new EventAuditService(prisma as any);
+
+        await expect(service.recordReceived(payload)).resolves.toEqual({ event: existingEvent, created: false });
+        expect(prisma.webhookEvent.findUnique).toHaveBeenCalledWith({ where: { idempotencyKey: 'evt_123' } });
+    });
+
+    it('propagates an idempotency conflict when the winning event cannot be read', async () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        const prisma = createPrisma();
+        const conflict = { code: 'P2002' };
+        prisma.webhookEvent.create.mockRejectedValue(conflict);
+        prisma.webhookEvent.findUnique.mockResolvedValue(null);
+        const service = new EventAuditService(prisma as any);
+
+        await expect(service.recordReceived(payload)).rejects.toBe(conflict);
+        expect(loggerSpy).toHaveBeenCalled();
         loggerSpy.mockRestore();
     });
 

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { EventAuditService, type WebhookAuditPayload } from '../events/event-audit.service';
 import { QueueService } from '../queue/queue.service';
 
@@ -11,35 +11,36 @@ export class IngestionService {
 
     async ingest(payload: unknown) {
         const normalizedPayload = this.normalizePayload(payload);
-        const existingEvent = await this.eventAuditService.getEventByIdempotencyKey(normalizedPayload.idempotencyKey);
+        const recordResult = await this.eventAuditService.recordReceived(normalizedPayload);
+        const auditEvent = recordResult.event;
 
-        if (existingEvent) {
+        if (!recordResult.created && auditEvent.jobId) {
             return {
                 accepted: true,
                 duplicate: true,
                 statusCode: 202,
                 message: 'Payload already received. Returning existing event without queuing a duplicate job.',
-                jobId: existingEvent.jobId,
-                eventId: existingEvent.id,
-                payload: existingEvent.payload,
+                jobId: auditEvent.jobId,
+                eventId: auditEvent.id,
+                payload: auditEvent.payload,
             };
         }
 
-        const auditEvent = await this.eventAuditService.recordReceived(normalizedPayload);
+        const auditPayload = recordResult.created ? normalizedPayload : this.normalizeStoredPayload(auditEvent.payload);
         const queuedPayload = {
-            ...normalizedPayload,
-            auditEventId: auditEvent?.id,
+            ...auditPayload,
+            auditEventId: auditEvent.id,
         };
-        const queueResult = await this.queueService.enqueue('webhook-event', queuedPayload);
-        await this.eventAuditService.markQueued(auditEvent?.id, queueResult.jobId, normalizedPayload);
+        const queueResult = await this.queueService.enqueue('webhook-event', queuedPayload, { jobId: auditEvent.id });
+        await this.eventAuditService.markQueued(auditEvent.id, queueResult.jobId, auditPayload);
 
         return {
             accepted: true,
-            duplicate: false,
+            duplicate: !recordResult.created,
             statusCode: 202,
             message: 'Payload received and queued for downstream processing.',
             jobId: queueResult.jobId,
-            eventId: auditEvent?.id,
+            eventId: auditEvent.id,
             payload: queuedPayload,
         };
     }
@@ -74,6 +75,33 @@ export class IngestionService {
             data: data as Record<string, unknown>,
             receivedAt: new Date().toISOString(),
             source: 'ingestion-api',
+        };
+    }
+
+    private normalizeStoredPayload(payload: unknown): WebhookAuditPayload {
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+            throw new InternalServerErrorException('Stored webhook payload is invalid.');
+        }
+
+        const record = payload as Record<string, unknown>;
+        if (
+            typeof record.eventType !== 'string' ||
+            !record.data ||
+            typeof record.data !== 'object' ||
+            Array.isArray(record.data) ||
+            typeof record.receivedAt !== 'string' ||
+            typeof record.source !== 'string' ||
+            typeof record.idempotencyKey !== 'string'
+        ) {
+            throw new InternalServerErrorException('Stored webhook payload is invalid.');
+        }
+
+        return {
+            eventType: record.eventType,
+            data: record.data as Record<string, unknown>,
+            receivedAt: record.receivedAt,
+            source: record.source,
+            idempotencyKey: record.idempotencyKey,
         };
     }
 }

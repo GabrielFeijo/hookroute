@@ -1,10 +1,12 @@
 const mockMainQueue = {
     add: jest.fn(),
     getJobCounts: jest.fn(),
+    close: jest.fn(),
 };
 const mockDeadLetterQueue = {
     add: jest.fn(),
     getJobCounts: jest.fn(),
+    close: jest.fn(),
 };
 const mockQueueConstructor = jest.fn();
 
@@ -104,6 +106,24 @@ describe('QueueService', () => {
             'delayed',
             'paused',
         );
+    });
+
+    it('uses a deterministic BullMQ job id and closes both queues on shutdown', async () => {
+        mockMainQueue.add.mockResolvedValue({ id: 'event-1' });
+        mockMainQueue.close.mockResolvedValue(undefined);
+        mockDeadLetterQueue.close.mockResolvedValue(undefined);
+        const service = new QueueService();
+
+        await service.enqueue('webhook-event', { eventType: 'order.created' }, { jobId: 'event-1' });
+        await service.onModuleDestroy();
+
+        expect(mockMainQueue.add).toHaveBeenCalledWith(
+            'webhook-event',
+            { eventType: 'order.created' },
+            expect.objectContaining({ jobId: 'event-1' }),
+        );
+        expect(mockMainQueue.close).toHaveBeenCalled();
+        expect(mockDeadLetterQueue.close).toHaveBeenCalled();
     });
 
     it('adds failed payloads to the dead-letter queue with metadata and timestamp', async () => {

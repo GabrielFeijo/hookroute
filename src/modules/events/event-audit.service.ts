@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '../../../generated/prisma';
+import type { Prisma, WebhookEvent } from '../../../generated/prisma';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ListEventsQueryDto } from './dto/list-events-query.dto';
 
@@ -12,6 +12,11 @@ export type WebhookAuditPayload = {
     source: string;
     auditEventId?: string;
     idempotencyKey?: string;
+};
+
+export type RecordReceivedResult = {
+    event: WebhookEvent;
+    created: boolean;
 };
 
 @Injectable()
@@ -62,16 +67,16 @@ export class EventAuditService {
             return undefined;
         }
 
-        return this.prisma.webhookEvent.findFirst({
+        return this.prisma.webhookEvent.findUnique({
             where: { idempotencyKey },
         });
     }
 
-    async recordReceived(payload: WebhookAuditPayload) {
+    async recordReceived(payload: WebhookAuditPayload): Promise<RecordReceivedResult> {
         const auditPayload = this.toJson(payload);
 
         try {
-            return await this.prisma.webhookEvent.create({
+            const event = await this.prisma.webhookEvent.create({
                 data: {
                     eventType: payload.eventType,
                     provider: payload.source,
@@ -80,9 +85,17 @@ export class EventAuditService {
                     payload: auditPayload,
                 },
             });
+            return { event, created: true };
         } catch (error) {
+            if (payload.idempotencyKey && this.isUniqueConstraintError(error)) {
+                const event = await this.getEventByIdempotencyKey(payload.idempotencyKey);
+                if (event) {
+                    return { event, created: false };
+                }
+            }
+
             this.logPersistenceError('received', error);
-            return undefined;
+            throw error;
         }
     }
 
@@ -142,5 +155,9 @@ export class EventAuditService {
     private logPersistenceError(status: WebhookEventStatus, error: unknown) {
         const message = error instanceof Error ? error.message : 'Unknown persistence error';
         this.logger.error(`Failed to persist webhook audit status ${status}: ${message}`);
+    }
+
+    private isUniqueConstraintError(error: unknown) {
+        return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'P2002');
     }
 }

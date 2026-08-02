@@ -7,8 +7,10 @@ describe('IngestionService', () => {
     });
 
     const createEventAuditService = () => ({
-        getEventByIdempotencyKey: jest.fn().mockResolvedValue(undefined),
-        recordReceived: jest.fn().mockResolvedValue({ id: 'event-1' }),
+        recordReceived: jest.fn().mockResolvedValue({
+            created: true,
+            event: { id: 'event-1', jobId: null, payload: { eventType: 'order.created' } },
+        }),
         markQueued: jest.fn().mockResolvedValue(undefined),
     });
 
@@ -28,10 +30,10 @@ describe('IngestionService', () => {
             }),
         );
 
-        expect(eventAuditService.getEventByIdempotencyKey).toHaveBeenCalledWith(undefined);
         expect(queueService.enqueue).toHaveBeenCalledWith(
             'webhook-event',
             expect.objectContaining({ eventType: 'order.created', auditEventId: 'event-1' }),
+            { jobId: 'event-1' },
         );
         expect(eventAuditService.recordReceived).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -53,12 +55,14 @@ describe('IngestionService', () => {
     it('returns existing event without queuing a duplicate job', async () => {
         const queueService = { enqueue: jest.fn() };
         const eventAuditService = {
-            getEventByIdempotencyKey: jest.fn().mockResolvedValue({
-                id: 'event-1',
-                jobId: 'job-1',
-                payload: { eventType: 'order.created' },
+            recordReceived: jest.fn().mockResolvedValue({
+                created: false,
+                event: {
+                    id: 'event-1',
+                    jobId: 'job-1',
+                    payload: { eventType: 'order.created' },
+                },
             }),
-            recordReceived: jest.fn(),
             markQueued: jest.fn(),
         };
         const service = new IngestionService(queueService as any, eventAuditService as any);
@@ -74,30 +78,93 @@ describe('IngestionService', () => {
             }),
         );
 
-        expect(eventAuditService.getEventByIdempotencyKey).toHaveBeenCalledWith('evt_123');
         expect(queueService.enqueue).not.toHaveBeenCalled();
-        expect(eventAuditService.recordReceived).not.toHaveBeenCalled();
+        expect(eventAuditService.recordReceived).toHaveBeenCalledWith(
+            expect.objectContaining({ idempotencyKey: 'evt_123' }),
+        );
         expect(eventAuditService.markQueued).not.toHaveBeenCalled();
     });
 
-    it('queues payloads even when audit creation is unavailable', async () => {
+    it('does not queue payloads when audit creation is unavailable', async () => {
         const queueService = createQueueService();
         const eventAuditService = createEventAuditService();
-        eventAuditService.recordReceived.mockResolvedValue(undefined);
+        eventAuditService.recordReceived.mockRejectedValue(new Error('database offline'));
         const service = new IngestionService(queueService as any, eventAuditService as any);
 
-        await expect(service.ingest({ eventType: 'order.created', data: { id: 'abc-123' } })).resolves.toEqual(
-            expect.objectContaining({
-                accepted: true,
-                eventId: undefined,
-                payload: expect.objectContaining({ auditEventId: undefined }),
-            }),
+        await expect(service.ingest({ eventType: 'order.created', data: { id: 'abc-123' } })).rejects.toThrow(
+            'database offline',
         );
-        expect(eventAuditService.markQueued).toHaveBeenCalledWith(
-            undefined,
-            'job-1',
-            expect.objectContaining({ eventType: 'order.created' }),
+        expect(queueService.enqueue).not.toHaveBeenCalled();
+        expect(eventAuditService.markQueued).not.toHaveBeenCalled();
+    });
+
+    it('recovers an idempotent event persisted before its queue publication', async () => {
+        const queueService = createQueueService();
+        const eventAuditService = createEventAuditService();
+        eventAuditService.recordReceived.mockResolvedValue({
+            created: false,
+            event: {
+                id: 'event-1',
+                jobId: null,
+                payload: {
+                    eventType: 'order.created',
+                    data: { id: 'persisted' },
+                    receivedAt: '2026-07-18T00:00:00.000Z',
+                    source: 'ingestion-api',
+                    idempotencyKey: 'evt_123',
+                },
+            },
+        });
+        const service = new IngestionService(queueService as any, eventAuditService as any);
+
+        await expect(
+            service.ingest({ eventId: 'evt_123', eventType: 'order.created', data: { id: 'abc-123' } }),
+        ).resolves.toEqual(expect.objectContaining({ duplicate: true, eventId: 'event-1', jobId: 'job-1' }));
+
+        expect(queueService.enqueue).toHaveBeenCalledWith('webhook-event', expect.any(Object), {
+            jobId: 'event-1',
+        });
+        expect(queueService.enqueue).toHaveBeenCalledWith(
+            'webhook-event',
+            expect.objectContaining({ data: { id: 'persisted' } }),
+            { jobId: 'event-1' },
         );
+    });
+
+    it.each([
+        null,
+        'invalid',
+        [],
+        {},
+        { eventType: 'order.created', data: null, receivedAt: '2026-07-18T00:00:00.000Z', source: 'ingestion-api' },
+        {
+            eventType: 'order.created',
+            data: 'invalid',
+            receivedAt: '2026-07-18T00:00:00.000Z',
+            source: 'ingestion-api',
+        },
+        { eventType: 'order.created', data: [], receivedAt: '2026-07-18T00:00:00.000Z', source: 'ingestion-api' },
+        { eventType: 'order.created', data: {}, source: 'ingestion-api' },
+        { eventType: 'order.created', data: {}, receivedAt: '2026-07-18T00:00:00.000Z' },
+        {
+            eventType: 'order.created',
+            data: {},
+            receivedAt: '2026-07-18T00:00:00.000Z',
+            source: 'ingestion-api',
+        },
+    ])('rejects recovery when an existing event contains invalid stored payload %#', async (storedPayload) => {
+        const queueService = createQueueService();
+        const eventAuditService = createEventAuditService();
+        eventAuditService.recordReceived.mockResolvedValue({
+            created: false,
+            event: { id: 'event-1', jobId: null, payload: storedPayload },
+        });
+        const service = new IngestionService(queueService as any, eventAuditService as any);
+
+        await expect(
+            service.ingest({ eventId: 'evt_123', eventType: 'order.created', data: { id: 'new' } }),
+        ).rejects.toThrow('Stored webhook payload is invalid.');
+        expect(queueService.enqueue).not.toHaveBeenCalled();
     });
 
     it('propagates eventId as idempotency key for new events', async () => {
@@ -107,13 +174,13 @@ describe('IngestionService', () => {
 
         await service.ingest({ eventId: 'evt_123', eventType: 'order.created', data: { id: 'abc-123' } });
 
-        expect(eventAuditService.getEventByIdempotencyKey).toHaveBeenCalledWith('evt_123');
         expect(eventAuditService.recordReceived).toHaveBeenCalledWith(
             expect.objectContaining({ idempotencyKey: 'evt_123', source: 'ingestion-api' }),
         );
         expect(queueService.enqueue).toHaveBeenCalledWith(
             'webhook-event',
             expect.objectContaining({ idempotencyKey: 'evt_123', auditEventId: 'event-1' }),
+            { jobId: 'event-1' },
         );
     });
 
@@ -138,6 +205,6 @@ describe('IngestionService', () => {
 
         await expect(service.ingest(payload)).rejects.toThrow(BadRequestException);
         expect(queueService.enqueue).not.toHaveBeenCalled();
-        expect(eventAuditService.getEventByIdempotencyKey).not.toHaveBeenCalled();
+        expect(eventAuditService.recordReceived).not.toHaveBeenCalled();
     });
 });

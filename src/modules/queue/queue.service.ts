@@ -1,8 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Queue, type QueueOptions } from 'bullmq';
 
 @Injectable()
-export class QueueService {
+export class QueueService implements OnModuleDestroy {
     private readonly logger = new Logger(QueueService.name);
     private readonly queue: Queue;
     private readonly dlqQueue: Queue;
@@ -24,8 +24,9 @@ export class QueueService {
         return { url: process.env.REDIS_URL ?? 'redis://localhost:6379' };
     }
 
-    async enqueue(jobName: string, payload: unknown) {
+    async enqueue(jobName: string, payload: unknown, options: { jobId?: string } = {}) {
         const job = await this.queue.add(jobName, payload, {
+            ...(options.jobId ? { jobId: options.jobId } : {}),
             removeOnComplete: true,
             removeOnFail: false,
             attempts: 5,
@@ -60,5 +61,9 @@ export class QueueService {
             metadata,
             failedAt: new Date().toISOString(),
         });
+    }
+
+    async onModuleDestroy() {
+        await Promise.all([this.queue.close(), this.dlqQueue.close()]);
     }
 }
