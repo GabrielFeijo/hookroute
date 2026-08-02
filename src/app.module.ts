@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigurationModule } from './config/configuration.module';
 import { EgressModule } from './modules/egress/egress.module';
 import { EventsModule } from './modules/events/events.module';
 import { IngestionModule } from './modules/ingestion/ingestion.module';
@@ -9,6 +10,7 @@ import { WorkersModule } from './modules/workers/workers.module';
 
 @Module({
     imports: [
+        ConfigurationModule,
         PrismaModule,
         EventsModule,
         IngestionModule,
