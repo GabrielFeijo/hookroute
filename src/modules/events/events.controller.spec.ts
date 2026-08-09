@@ -1,4 +1,3 @@
-import { NotFoundException } from '@nestjs/common';
 import { ListEventsQueryDto } from './dto/list-events-query.dto';
 import { EventsController } from './events.controller';
 
@@ -65,6 +64,6 @@ describe('EventsController', () => {
         const eventReplayService = { replay: jest.fn() };
         const controller = new EventsController(eventAuditService as any, eventReplayService as any);
 
-        await expect(controller.getById('missing')).rejects.toThrow(NotFoundException);
+        await expect(controller.getById('missing')).rejects.toThrow('Event not found.');
     });
 });
