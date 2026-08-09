@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
-import { SwaggerModule } from '@nestjs/swagger';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { bootstrapHttp } from './bootstrap-http';
+import { correlationIdMiddleware } from './common/http/correlation-id.middleware';
 
 jest.mock('@nestjs/core', () => ({
     NestFactory: {
@@ -54,7 +55,26 @@ describe('bootstrapHttp', () => {
         expect(app.setGlobalPrefix).toHaveBeenCalledWith('api');
         expect(app.enableShutdownHooks).toHaveBeenCalled();
         expect(app.enableCors).toHaveBeenCalled();
-        expect(app.useGlobalPipes).toHaveBeenCalledWith(expect.objectContaining({}));
+        expect(app.use).toHaveBeenNthCalledWith(1, correlationIdMiddleware);
+        expect(app.useGlobalPipes).toHaveBeenCalledWith(
+            expect.objectContaining({
+                isTransformEnabled: true,
+                validatorOptions: expect.objectContaining({ whitelist: true, forbidNonWhitelisted: true }),
+            }),
+        );
+        const builder = jest.mocked(DocumentBuilder).mock.results[0].value;
+        expect(builder.setTitle).toHaveBeenCalledWith('HookRoute Backend');
+        expect(builder.setDescription).toHaveBeenCalledWith(
+            'API para ingestão, fila e processamento de eventos webhooks com NestJS e BullMQ.',
+        );
+        expect(builder.setVersion).toHaveBeenCalledWith('1.0');
+        expect(builder.addApiKey).toHaveBeenCalledWith(
+            { type: 'apiKey', name: 'x-admin-api-key', in: 'header', description: 'Administrative API key.' },
+            'admin-api-key',
+        );
+        expect(builder.addTag).toHaveBeenNthCalledWith(1, 'ingestion', 'Recepção e publicação de eventos em fila');
+        expect(builder.addTag).toHaveBeenNthCalledWith(2, 'events', 'Inspeção de eventos e falhas');
+        expect(builder.addTag).toHaveBeenNthCalledWith(3, 'observability', 'Health checks e métricas operacionais');
         expect(SwaggerModule.createDocument).toHaveBeenCalledWith(app, { title: 'HookRoute Backend' });
         expect(SwaggerModule.setup).toHaveBeenCalledWith('docs', app, { openapi: '3.0.0' });
         expect(app.listen).toHaveBeenCalledWith('4000');
