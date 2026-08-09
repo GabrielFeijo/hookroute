@@ -248,3 +248,4 @@ npm run test:mutation:quick # Executa Stryker em alvo menor
 ```
 
 ---
+
