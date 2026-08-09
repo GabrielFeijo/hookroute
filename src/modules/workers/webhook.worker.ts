@@ -98,11 +98,7 @@ export class WebhookWorker implements OnModuleInit, OnModuleDestroy {
     }
 
     private getAuditEventId(payload: unknown) {
-        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-            return undefined;
-        }
-
-        const auditEventId = (payload as Record<string, unknown>).auditEventId;
+        const auditEventId = (payload as { auditEventId?: unknown } | null)?.auditEventId;
 
         return typeof auditEventId === 'string' ? auditEventId : undefined;
     }

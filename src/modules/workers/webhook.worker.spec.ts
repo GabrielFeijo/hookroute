@@ -29,6 +29,7 @@ describe('WebhookWorker', () => {
     afterEach(() => {
         delete process.env.WEBHOOK_DESTINATION_BASE_URL;
         jest.restoreAllMocks();
+        jest.useRealTimers();
     });
     const queueService = {
         mainQueueName: 'webhook-events',
@@ -72,21 +73,27 @@ describe('WebhookWorker', () => {
     });
 
     it('uses a configured webhook destination base URL', async () => {
-        process.env.WEBHOOK_DESTINATION_BASE_URL = 'https://webhook.site/test-endpoint/';
+        process.env.WEBHOOK_DESTINATION_BASE_URL = 'https://webhook.site/test-endpoint///';
+        jest.useFakeTimers().setSystemTime(new Date('2026-07-18T00:00:01.000Z'));
         const egressService = {
             dispatch: jest.fn().mockResolvedValue({ dispatched: true }),
         };
         const worker = new WebhookWorker(egressService as any, queueService as any, eventAuditService as any);
 
         await worker.process({
-            eventType: 'payment.captured',
+            eventType: 'payment/captured',
             data: { id: 'pay-123' },
+            auditEventId: 123,
         });
 
-        expect(egressService.dispatch).toHaveBeenCalledWith(
-            'https://webhook.site/test-endpoint/payment.captured',
-            expect.objectContaining({ eventType: 'payment.captured' }),
-        );
+        expect(egressService.dispatch).toHaveBeenCalledWith('https://webhook.site/test-endpoint/payment%2Fcaptured', {
+            eventType: 'payment/captured',
+            data: { id: 'pay-123' },
+            receivedAt: '2026-07-18T00:00:01.000Z',
+            source: 'worker',
+            auditEventId: undefined,
+        });
+        expect(eventAuditService.markProcessing).toHaveBeenCalledWith(undefined);
     });
 
     it('moves jobs to DLQ only after the final retry attempt', () => {
@@ -165,7 +172,7 @@ describe('WebhookWorker', () => {
     });
 
     it('marks failed jobs before the final retry attempt', async () => {
-        jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
         const worker = new WebhookWorker({ dispatch: jest.fn() } as any, queueService as any, eventAuditService as any);
 
         worker.start();
@@ -183,6 +190,7 @@ describe('WebhookWorker', () => {
         expect(eventAuditService.markFailed).toHaveBeenCalledWith('event-1', expect.any(Error));
         expect(eventAuditService.markDeadLettered).not.toHaveBeenCalled();
         expect(queueService.enqueueToDeadLetterQueue).not.toHaveBeenCalled();
+        expect(loggerSpy).toHaveBeenCalledWith('Job job-1 failed: temporary failure');
     });
 
     it('dead-letters failed jobs on the final retry attempt', async () => {
@@ -207,24 +215,31 @@ describe('WebhookWorker', () => {
         });
     });
 
-    it('returns undefined audit id for malformed failed job payloads', async () => {
-        jest.spyOn(Logger.prototype, 'error').mockImplementation();
-        const worker = new WebhookWorker({ dispatch: jest.fn() } as any, queueService as any, eventAuditService as any);
+    it.each([undefined, 'invalid', []])(
+        'returns undefined audit id for malformed failed job payload %#',
+        async (data) => {
+            jest.spyOn(Logger.prototype, 'error').mockImplementation();
+            const worker = new WebhookWorker(
+                { dispatch: jest.fn() } as any,
+                queueService as any,
+                eventAuditService as any,
+            );
 
-        worker.start();
-        const failedHandler = mockWorkerOn.mock.calls.find(([event]) => event === 'failed')?.[1];
-        await failedHandler(
-            {
-                id: 'job-1',
-                data: [],
-                attemptsMade: 1,
-                opts: { attempts: 2 },
-            },
-            new Error('temporary failure'),
-        );
+            worker.start();
+            const failedHandler = mockWorkerOn.mock.calls.find(([event]) => event === 'failed')?.[1];
+            await failedHandler(
+                {
+                    id: 'job-1',
+                    data,
+                    attemptsMade: 1,
+                    opts: { attempts: 2 },
+                },
+                new Error('temporary failure'),
+            );
 
-        expect(eventAuditService.markFailed).toHaveBeenCalledWith(undefined, expect.any(Error));
-    });
+            expect(eventAuditService.markFailed).toHaveBeenCalledWith(undefined, expect.any(Error));
+        },
+    );
 
     it('ignores non-string audit ids in failed job payloads', async () => {
         jest.spyOn(Logger.prototype, 'error').mockImplementation();
@@ -244,14 +259,31 @@ describe('WebhookWorker', () => {
 
         expect(eventAuditService.markFailed).toHaveBeenCalledWith(undefined, expect.any(Error));
     });
-    it('rejects malformed payloads during processing', async () => {
+    it.each([undefined, null, 'invalid', 42, []])(
+        'rejects non-object payload %# during processing',
+        async (payload) => {
+            const worker = new WebhookWorker(
+                { dispatch: jest.fn() } as any,
+                queueService as any,
+                eventAuditService as any,
+            );
+
+            await expect(worker.process(payload)).rejects.toThrow('Payload must be a JSON object.');
+        },
+    );
+
+    it.each([undefined, '', '   ', 42])('rejects invalid eventType %# during processing', async (eventType) => {
         const worker = new WebhookWorker({ dispatch: jest.fn() } as any, queueService as any, eventAuditService as any);
 
-        await expect(worker.process(null)).rejects.toThrow('Payload must be a JSON object.');
-        await expect(worker.process({ eventType: '', data: {} })).rejects.toThrow(
+        await expect(worker.process({ eventType, data: {} })).rejects.toThrow(
             'Payload must contain a non-empty eventType.',
         );
-        await expect(worker.process({ eventType: 'order.created', data: [] })).rejects.toThrow(
+    });
+
+    it.each([undefined, null, 'invalid', 42, []])('rejects invalid data %# during processing', async (data) => {
+        const worker = new WebhookWorker({ dispatch: jest.fn() } as any, queueService as any, eventAuditService as any);
+
+        await expect(worker.process({ eventType: 'order.created', data })).rejects.toThrow(
             'Payload must contain a data object.',
         );
     });
