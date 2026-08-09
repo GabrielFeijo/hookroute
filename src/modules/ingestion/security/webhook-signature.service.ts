@@ -19,11 +19,6 @@ export class WebhookSignatureService {
             return false;
         }
 
-        // Stryker disable next-line ConditionalExpression,BlockStatement: missing timestamp is also rejected by the Number.isFinite guard below.
-        if (!timestamp) {
-            return false;
-        }
-
         if (!signature) {
             return false;
         }
@@ -37,7 +32,7 @@ export class WebhookSignatureService {
             return false;
         }
 
-        const expected = this.sign(rawBody, timestamp, secret);
+        const expected = this.sign(rawBody, timestamp as string, secret);
         return this.safeCompare(signature, expected);
     }
 
@@ -49,8 +44,8 @@ export class WebhookSignatureService {
     }
 
     private safeCompare(received: string, expected: string) {
-        const receivedBuffer = Buffer.from(received, 'utf8');
-        const expectedBuffer = Buffer.from(expected, 'utf8');
+        const receivedBuffer = Buffer.from(received);
+        const expectedBuffer = Buffer.from(expected);
 
         if (receivedBuffer.length !== expectedBuffer.length) {
             return false;

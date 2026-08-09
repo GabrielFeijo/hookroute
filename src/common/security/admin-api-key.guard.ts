@@ -22,8 +22,8 @@ export class AdminApiKeyGuard implements CanActivate {
     }
 
     private safeCompare(received: string, expected: string) {
-        const receivedBuffer = Buffer.from(received, 'utf8');
-        const expectedBuffer = Buffer.from(expected, 'utf8');
+        const receivedBuffer = Buffer.from(received);
+        const expectedBuffer = Buffer.from(expected);
 
         return receivedBuffer.length === expectedBuffer.length && timingSafeEqual(receivedBuffer, expectedBuffer);
     }

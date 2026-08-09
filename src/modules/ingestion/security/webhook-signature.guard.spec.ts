@@ -1,4 +1,3 @@
-import { UnauthorizedException } from '@nestjs/common';
 import { WebhookSignatureGuard } from './webhook-signature.guard';
 
 describe('WebhookSignatureGuard', () => {
@@ -51,6 +50,6 @@ describe('WebhookSignatureGuard', () => {
         };
         const guard = new WebhookSignatureGuard(signatureService as any);
 
-        expect(() => guard.canActivate(createContext({ headers: {} }))).toThrow(UnauthorizedException);
+        expect(() => guard.canActivate(createContext({ headers: {} }))).toThrow('Invalid webhook signature.');
     });
 });
