@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { EgressService } from './egress.service';
 
 describe('EgressService', () => {
@@ -12,6 +13,7 @@ describe('EgressService', () => {
     });
 
     it('dispatches successfully with simulated latency metadata', async () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
         const service = new EgressService();
 
         await expect(
@@ -26,6 +28,7 @@ describe('EgressService', () => {
                 circuitState: 'closed',
             }),
         );
+        expect(loggerSpy).toHaveBeenCalledWith('Dispatching payload to https://example.com/webhooks/order.created');
     });
 
     it('uses default status and configured latency when no valid simulation exists', async () => {
@@ -36,6 +39,9 @@ describe('EgressService', () => {
             expect.objectContaining({ statusCode: 200, destination: 'https://example.com/webhooks/defaults' }),
         );
         await expect(service.dispatch('https://example.com/webhooks/primitive', undefined)).resolves.toEqual(
+            expect.objectContaining({ statusCode: 200 }),
+        );
+        await expect(service.dispatch('https://example.com/webhooks/missing-data', {})).resolves.toEqual(
             expect.objectContaining({ statusCode: 200 }),
         );
         await expect(service.dispatch('https://example.com/webhooks/array-data', { data: [] })).resolves.toEqual(
@@ -73,6 +79,16 @@ describe('EgressService', () => {
                 headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
             }),
         );
+        expect(global.fetch).toHaveBeenCalledWith(
+            'https://webhook.site/test/order.created',
+            expect.objectContaining({
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'User-Agent': 'HookRoute/0.1.0',
+                },
+            }),
+        );
         expect(clearTimeoutSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -97,7 +113,10 @@ describe('EgressService', () => {
             eventType: 'order.timeout',
             data: { id: 'abc-123' },
         });
-        const rejection = expect(dispatch).rejects.toThrow('Egress dispatch timed out after 10ms');
+        const outcome = dispatch.then(
+            (value) => ({ status: 'fulfilled' as const, value }),
+            (reason: unknown) => ({ status: 'rejected' as const, reason }),
+        );
 
         await Promise.resolve();
         expect(fetchSignal?.aborted).toBe(false);
@@ -105,7 +124,10 @@ describe('EgressService', () => {
         expect(fetchSignal?.aborted).toBe(false);
         await jest.advanceTimersByTimeAsync(1);
 
-        await rejection;
+        await expect(outcome).resolves.toEqual({
+            status: 'rejected',
+            reason: expect.objectContaining({ message: 'Egress dispatch timed out after 10ms' }),
+        });
         expect(fetchSignal?.aborted).toBe(true);
     });
 
@@ -241,6 +263,7 @@ describe('EgressService', () => {
     });
 
     it('opens the circuit after consecutive failures and blocks new attempts', async () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
         process.env.EGRESS_CIRCUIT_FAILURE_THRESHOLD = '2';
         process.env.EGRESS_CIRCUIT_OPEN_MS = '1000';
         const service = new EgressService();
@@ -257,6 +280,7 @@ describe('EgressService', () => {
         expect(snapshot.state).toBe('open');
         expect(snapshot.consecutiveFailures).toBe(2);
         expect(snapshot.openedUntil).toEqual(expect.any(String));
+        expect(loggerSpy).toHaveBeenCalledWith(`Circuit breaker opened for ${destination}`);
         await expect(
             service.dispatch(destination, { data: { simulate: { delayMs: 1, statusCode: 200 } } }),
         ).rejects.toThrow('Circuit breaker is open');
@@ -279,6 +303,7 @@ describe('EgressService', () => {
     });
 
     it('moves to half_open when the open window expires exactly now', async () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
         process.env.EGRESS_CIRCUIT_FAILURE_THRESHOLD = '1';
         process.env.EGRESS_CIRCUIT_OPEN_MS = '0';
         jest.useFakeTimers().setSystemTime(new Date('2026-07-18T00:00:01.000Z'));
@@ -286,13 +311,21 @@ describe('EgressService', () => {
         const destination = 'https://example.com/webhooks/order.instant-recovery';
 
         const failedDispatch = service.dispatch(destination, { data: { simulate: { delayMs: 1, statusCode: 503 } } });
+        const failedOutcome = failedDispatch.then(
+            (value) => ({ status: 'fulfilled' as const, value }),
+            (reason: unknown) => ({ status: 'rejected' as const, reason }),
+        );
         await jest.advanceTimersByTimeAsync(1);
-        await expect(failedDispatch).rejects.toThrow('Egress destination failed with status 503');
+        await expect(failedOutcome).resolves.toEqual({
+            status: 'rejected',
+            reason: expect.objectContaining({ message: 'Egress destination failed with status 503' }),
+        });
         expect(service.getCircuitSnapshot(destination)).toEqual({
             state: 'half_open',
             consecutiveFailures: 1,
             openedUntil: null,
         });
+        expect(loggerSpy).toHaveBeenCalledWith(`Circuit breaker moved to half_open for ${destination}`);
 
         const recoveredDispatch = service.dispatch(destination, {
             data: { simulate: { delayMs: 1, statusCode: 200 } },

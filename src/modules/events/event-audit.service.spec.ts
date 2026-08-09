@@ -140,7 +140,34 @@ describe('EventAuditService', () => {
         const service = new EventAuditService(prisma as any);
 
         await expect(service.recordReceived(payload)).rejects.toThrow('database offline');
+        expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
         expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status received: database offline');
+        loggerSpy.mockRestore();
+    });
+
+    it.each([null, undefined, 'database offline', 503, {}, { code: 'P2024' }, { code: null }])(
+        'does not treat a non-P2002 persistence failure as an idempotency race %#',
+        async (failure) => {
+            const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+            const prisma = createPrisma();
+            prisma.webhookEvent.create.mockRejectedValue(failure);
+            const service = new EventAuditService(prisma as any);
+
+            await expect(service.recordReceived(payload)).rejects.toBe(failure);
+            expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
+            loggerSpy.mockRestore();
+        },
+    );
+
+    it('does not perform idempotency recovery when the payload has no idempotency key', async () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        const prisma = createPrisma();
+        const conflict = { code: 'P2002' };
+        prisma.webhookEvent.create.mockRejectedValue(conflict);
+        const service = new EventAuditService(prisma as any);
+
+        await expect(service.recordReceived({ ...payload, idempotencyKey: undefined })).rejects.toBe(conflict);
+        expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
         loggerSpy.mockRestore();
     });
 

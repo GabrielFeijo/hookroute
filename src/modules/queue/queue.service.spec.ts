@@ -32,6 +32,7 @@ describe('QueueService', () => {
     });
 
     it('initializes BullMQ queues with the default Redis connection', () => {
+        const loggerSpy = jest.spyOn(Logger.prototype, 'log');
         const service = new QueueService();
 
         expect(service.mainQueueName).toBe('webhook-events');
@@ -43,6 +44,7 @@ describe('QueueService', () => {
             connection: { url: 'redis://localhost:6379' },
         });
         expect(service.getConnectionOptions()).toEqual({ url: 'redis://localhost:6379' });
+        expect(loggerSpy).toHaveBeenCalledWith('Queue initialized for redis://localhost:6379');
     });
 
     it('uses REDIS_URL when configured', () => {

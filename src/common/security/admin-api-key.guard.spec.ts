@@ -1,4 +1,4 @@
-import { type ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import type { ExecutionContext } from '@nestjs/common';
 import { AdminApiKeyGuard } from './admin-api-key.guard';
 
 describe('AdminApiKeyGuard', () => {
@@ -24,11 +24,13 @@ describe('AdminApiKeyGuard', () => {
         const guard = new AdminApiKeyGuard();
 
         expect(guard.canActivate(createContext([process.env.ADMIN_API_KEY, 'ignored']))).toBe(true);
-        expect(() => guard.canActivate(createContext('wrong-key'))).toThrow(UnauthorizedException);
-        expect(() => guard.canActivate(createContext())).toThrow(UnauthorizedException);
+        expect(() => guard.canActivate(createContext('wrong-key'))).toThrow('Invalid administrative API key.');
+        expect(() => guard.canActivate(createContext())).toThrow('Invalid administrative API key.');
     });
 
     it('fails closed when no administrative API key is configured', () => {
-        expect(() => new AdminApiKeyGuard().canActivate(createContext('any-key'))).toThrow(UnauthorizedException);
+        expect(() => new AdminApiKeyGuard().canActivate(createContext('any-key'))).toThrow(
+            'Invalid administrative API key.',
+        );
     });
 });

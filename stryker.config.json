@@ -2,28 +2,22 @@
     "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
     "testRunner": "jest",
     "coverageAnalysis": "perTest",
+    "jest": {
+        "projectType": "custom",
+        "configFile": "jest.config.js",
+        "enableFindRelatedTests": false
+    },
     "checkers": [],
     "tsconfigFile": "tsconfig.json",
-    "mutate": [
-        "src/common/http/correlation-id.middleware.ts",
-        "src/modules/egress/egress.service.ts",
-        "src/modules/events/event-audit.service.ts",
-        "src/modules/ingestion/ingestion.service.ts",
-        "src/modules/ingestion/security/*.ts",
-        "src/modules/observability/observability.service.ts",
-        "!src/**/*.spec.ts"
-    ],
+    "mutate": ["src/**/*.ts", "!src/**/*.spec.ts"],
     "ignorePatterns": ["dist/**", "coverage/**", "node_modules/**"],
-    "mutator": {
-        "excludedMutations": ["StringLiteral"]
-    },
     "reporters": ["clear-text", "progress", "html", "json"],
     "thresholds": {
         "high": 100,
         "low": 100,
         "break": 100
     },
-    "concurrency": 2,
+    "concurrency": 4,
     "timeoutMS": 10000,
     "timeoutFactor": 2,
     "jsonReporter": {

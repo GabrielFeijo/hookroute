@@ -35,7 +35,7 @@ export class EgressService {
     private readonly defaultLatencyMs = Number(process.env.EGRESS_SIMULATED_LATENCY_MS ?? 50);
     private readonly circuitFailureThreshold = Number(process.env.EGRESS_CIRCUIT_FAILURE_THRESHOLD ?? 3);
     private readonly circuitOpenMs = Number(process.env.EGRESS_CIRCUIT_OPEN_MS ?? 30000);
-    private readonly mode = process.env.EGRESS_MODE ?? 'simulated';
+    private readonly realMode = process.env.EGRESS_MODE === 'real';
     private readonly circuits = new Map<string, CircuitBreakerRecord>();
 
     async dispatch(destination: string, payload: unknown): Promise<EgressDispatchResult> {
@@ -83,7 +83,7 @@ export class EgressService {
     }
 
     private async dispatchPayload(destination: string, payload: unknown, simulation: EgressSimulationOptions) {
-        if (this.mode === 'real') {
+        if (this.realMode) {
             return this.dispatchHttp(destination, payload);
         }
 
@@ -189,33 +189,13 @@ export class EgressService {
     }
 
     private getSimulationOptions(payload: unknown): EgressSimulationOptions {
-        const payloadRecord = this.asRecord(payload);
-        if (!payloadRecord) {
-            return {};
-        }
-
-        const dataRecord = this.asRecord(payloadRecord.data);
-        if (!dataRecord) {
-            return {};
-        }
-
-        const simulationRecord = this.asRecord(dataRecord.simulate);
-        if (!simulationRecord) {
-            return {};
-        }
+        const simulation = (
+            payload as { data?: { simulate?: { statusCode?: unknown; delayMs?: unknown } | null } } | null
+        )?.data?.simulate;
 
         return {
-            statusCode: typeof simulationRecord.statusCode === 'number' ? simulationRecord.statusCode : undefined,
-            delayMs: typeof simulationRecord.delayMs === 'number' ? simulationRecord.delayMs : undefined,
+            statusCode: typeof simulation?.statusCode === 'number' ? simulation.statusCode : undefined,
+            delayMs: typeof simulation?.delayMs === 'number' ? simulation.delayMs : undefined,
         };
-    }
-
-    private asRecord(value: unknown): Record<string, unknown> | undefined {
-        // Stryker disable next-line ConditionalExpression,LogicalOperator,BlockStatement: defensive shape guard has equivalent mutants because callers also fall back safely.
-        if (!value || typeof value !== 'object' || Array.isArray(value)) {
-            return undefined;
-        }
-
-        return value as Record<string, unknown>;
     }
 }

@@ -29,6 +29,7 @@ describe('ObservabilityService', () => {
         );
 
         expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(Array.from(prisma.$queryRaw.mock.calls[0][0])).toEqual(['SELECT 1']);
         expect(queueService.getQueueMetrics).toHaveBeenCalledTimes(1);
     });
 
