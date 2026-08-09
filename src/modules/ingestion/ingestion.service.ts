@@ -46,7 +46,6 @@ export class IngestionService {
     }
 
     private normalizePayload(payload: unknown): WebhookAuditPayload {
-        // Stryker disable next-line ConditionalExpression: non-object payload mutants still fail through the eventType validation path.
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
             throw new BadRequestException('Payload must be a JSON object.');
         }
@@ -64,13 +63,16 @@ export class IngestionService {
             throw new BadRequestException('Payload must contain a data object.');
         }
 
-        if (eventId !== undefined && (typeof eventId !== 'string' || eventId.trim().length === 0)) {
-            throw new BadRequestException('eventId must be a non-empty string when provided.');
+        let idempotencyKey: string | undefined;
+        if (eventId !== undefined) {
+            if (typeof eventId !== 'string' || eventId.trim().length === 0) {
+                throw new BadRequestException('eventId must be a non-empty string when provided.');
+            }
+            idempotencyKey = eventId;
         }
 
         return {
-            // Stryker disable next-line ConditionalExpression: eventId is already narrowed by validation above.
-            idempotencyKey: typeof eventId === 'string' ? eventId : undefined,
+            idempotencyKey,
             eventType,
             data: data as Record<string, unknown>,
             receivedAt: new Date().toISOString(),
@@ -79,7 +81,7 @@ export class IngestionService {
     }
 
     private normalizeStoredPayload(payload: unknown): WebhookAuditPayload {
-        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        if (!payload || Array.isArray(payload)) {
             throw new InternalServerErrorException('Stored webhook payload is invalid.');
         }
 

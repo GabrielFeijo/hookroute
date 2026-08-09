@@ -24,6 +24,7 @@ describe('IngestionService', () => {
                 accepted: true,
                 duplicate: false,
                 statusCode: 202,
+                message: 'Payload received and queued for downstream processing.',
                 eventId: 'event-1',
                 jobId: 'job-1',
                 payload: expect.objectContaining({ auditEventId: 'event-1' }),
@@ -75,6 +76,7 @@ describe('IngestionService', () => {
                 duplicate: true,
                 eventId: 'event-1',
                 jobId: 'job-1',
+                message: 'Payload already received. Returning existing event without queuing a duplicate job.',
             }),
         );
 
@@ -185,25 +187,25 @@ describe('IngestionService', () => {
     });
 
     it.each([
-        undefined,
-        null,
-        [],
-        'raw-payload',
-        42,
-        { eventType: 'order.created', data: [] },
-        { eventType: 'order.created', data: 'raw-data' },
-        { eventType: 'order.created' },
-        { eventType: '   ', data: {} },
-        { eventType: 123, data: {} },
-        { eventId: '', eventType: 'order.created', data: {} },
-        { eventId: '   ', eventType: 'order.created', data: {} },
-        { eventId: 123, eventType: 'order.created', data: {} },
-    ])('rejects malformed payload %#', async (payload) => {
+        [undefined, 'Payload must be a JSON object.'],
+        [null, 'Payload must be a JSON object.'],
+        [[], 'Payload must be a JSON object.'],
+        ['raw-payload', 'Payload must be a JSON object.'],
+        [42, 'Payload must be a JSON object.'],
+        [{ eventType: 'order.created', data: [] }, 'Payload must contain a data object.'],
+        [{ eventType: 'order.created', data: 'raw-data' }, 'Payload must contain a data object.'],
+        [{ eventType: 'order.created' }, 'Payload must contain a data object.'],
+        [{ eventType: '   ', data: {} }, 'Payload must contain a non-empty eventType.'],
+        [{ eventType: 123, data: {} }, 'Payload must contain a non-empty eventType.'],
+        [{ eventId: '', eventType: 'order.created', data: {} }, 'eventId must be a non-empty string when provided.'],
+        [{ eventId: '   ', eventType: 'order.created', data: {} }, 'eventId must be a non-empty string when provided.'],
+        [{ eventId: 123, eventType: 'order.created', data: {} }, 'eventId must be a non-empty string when provided.'],
+    ])('rejects malformed payload %#', async (payload, expectedMessage) => {
         const queueService = createQueueService();
         const eventAuditService = createEventAuditService();
         const service = new IngestionService(queueService as any, eventAuditService as any);
 
-        await expect(service.ingest(payload)).rejects.toThrow(BadRequestException);
+        await expect(service.ingest(payload)).rejects.toThrow(expectedMessage);
         expect(queueService.enqueue).not.toHaveBeenCalled();
         expect(eventAuditService.recordReceived).not.toHaveBeenCalled();
     });
