@@ -1,7 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { bootstrapHttp } from './bootstrap-http';
+import { ApiExceptionFilter } from './common/http/api-exception.filter';
 import { correlationIdMiddleware } from './common/http/correlation-id.middleware';
+import { StructuredLogger } from './common/logger/structured.logger';
+import { AppConfigService } from './config/app-config.service';
+import { HookRouteMetricsService } from './modules/telemetry/hookroute-metrics.service';
 
 jest.mock('@nestjs/core', () => ({
     NestFactory: {
@@ -29,39 +33,75 @@ jest.mock('@nestjs/swagger', () => {
 });
 
 describe('bootstrapHttp', () => {
-    const createApp = () => ({
-        setGlobalPrefix: jest.fn(),
-        enableShutdownHooks: jest.fn(),
-        enableCors: jest.fn(),
-        use: jest.fn(),
-        useGlobalPipes: jest.fn(),
-        listen: jest.fn().mockResolvedValue(undefined),
-    });
+    const createApp = (port = 8080) => {
+        const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+        const metrics = { recordHttpRequest: jest.fn() };
+        const config = new AppConfigService({ PORT: String(port) });
+
+        const app = {
+            get: jest.fn((token: unknown) => {
+                if (token === StructuredLogger) {
+                    return logger;
+                }
+                if (token === HookRouteMetricsService) {
+                    return metrics;
+                }
+                if (token === AppConfigService) {
+                    return config;
+                }
+                throw new Error(`Unexpected token: ${String(token)}`);
+            }),
+            useLogger: jest.fn(),
+            flushLogs: jest.fn(),
+            disable: jest.fn(),
+            useBodyParser: jest.fn(),
+            setGlobalPrefix: jest.fn(),
+            enableShutdownHooks: jest.fn(),
+            enableCors: jest.fn(),
+            use: jest.fn(),
+            useGlobalFilters: jest.fn(),
+            useGlobalPipes: jest.fn(),
+            listen: jest.fn().mockResolvedValue(undefined),
+        };
+
+        return { app, logger, metrics, config };
+    };
 
     afterEach(() => {
         jest.clearAllMocks();
-        delete process.env.PORT;
     });
 
-    it('configures the Nest HTTP app and listens on the configured port', async () => {
-        process.env.PORT = '4000';
-        const app = createApp();
-        jest.mocked(NestFactory.create).mockResolvedValue(app as any);
+    it('configures rawBody parser limits, security headers, telemetry middlewares, exception filter, and port', async () => {
+        const { app, logger } = createApp(4000);
+        jest.mocked(NestFactory.create).mockResolvedValue(app as never);
         class TestModule {}
 
         await bootstrapHttp(TestModule);
 
-        expect(NestFactory.create).toHaveBeenCalledWith(TestModule, { rawBody: true });
+        expect(NestFactory.create).toHaveBeenCalledWith(TestModule, {
+            rawBody: true,
+            bodyParser: false,
+            bufferLogs: true,
+        });
+        expect(app.useLogger).toHaveBeenCalledWith(logger);
+        expect(app.flushLogs).toHaveBeenCalledTimes(1);
+        expect(app.disable).toHaveBeenCalledWith('x-powered-by');
+        expect(app.useBodyParser).toHaveBeenNthCalledWith(1, 'json', { limit: '1mb' });
+        expect(app.useBodyParser).toHaveBeenNthCalledWith(2, 'urlencoded', { extended: true, limit: '1mb' });
+        expect(app.enableShutdownHooks).toHaveBeenCalledTimes(1);
         expect(app.setGlobalPrefix).toHaveBeenCalledWith('api');
-        expect(app.enableShutdownHooks).toHaveBeenCalled();
-        expect(app.enableCors).toHaveBeenCalled();
+        expect(app.enableCors).toHaveBeenCalledTimes(1);
+        expect(app.use).toHaveBeenCalledTimes(2);
         expect(app.use).toHaveBeenNthCalledWith(1, correlationIdMiddleware);
+        expect(typeof app.use.mock.calls[1][0]).toBe('function');
+        expect(app.useGlobalFilters).toHaveBeenCalledWith(expect.any(ApiExceptionFilter));
         expect(app.useGlobalPipes).toHaveBeenCalledWith(
             expect.objectContaining({
                 isTransformEnabled: true,
                 validatorOptions: expect.objectContaining({ whitelist: true, forbidNonWhitelisted: true }),
             }),
         );
+
         const builder = jest.mocked(DocumentBuilder).mock.results[0].value;
         expect(builder.setTitle).toHaveBeenCalledWith('HookRoute Backend');
         expect(builder.setDescription).toHaveBeenCalledWith(
@@ -77,41 +117,10 @@ describe('bootstrapHttp', () => {
         expect(builder.addTag).toHaveBeenNthCalledWith(3, 'observability', 'Health checks e métricas operacionais');
         expect(SwaggerModule.createDocument).toHaveBeenCalledWith(app, { title: 'HookRoute Backend' });
         expect(SwaggerModule.setup).toHaveBeenCalledWith('docs', app, { openapi: '3.0.0' });
-        expect(app.listen).toHaveBeenCalledWith('4000');
-    });
-
-    it('rebuilds rawBody from parsed body and uses the default port', async () => {
-        const app = createApp();
-        jest.mocked(NestFactory.create).mockResolvedValue(app as any);
-
-        await bootstrapHttp(class TestModule {});
-
-        const rawBodyMiddleware = app.use.mock.calls[1][0];
-        const request = { body: { eventType: 'order.created' } };
-        const next = jest.fn();
-
-        rawBodyMiddleware(request, {}, next);
-
-        expect(request).toEqual({
-            body: { eventType: 'order.created' },
-            rawBody: Buffer.from(JSON.stringify({ eventType: 'order.created' })),
+        expect(app.listen).toHaveBeenCalledWith(4000);
+        expect(logger.info).toHaveBeenCalledWith('HTTP API listening', {
+            code_function: 'bootstrapHttp',
+            port: 4000,
         });
-        expect(next).toHaveBeenCalled();
-        expect(app.listen).toHaveBeenCalledWith(8080);
-    });
-
-    it('leaves an existing rawBody untouched', async () => {
-        const app = createApp();
-        jest.mocked(NestFactory.create).mockResolvedValue(app as any);
-
-        await bootstrapHttp(class TestModule {});
-
-        const rawBodyMiddleware = app.use.mock.calls[1][0];
-        const rawBody = Buffer.from('signed');
-        const request = { body: { eventType: 'order.created' }, rawBody };
-
-        rawBodyMiddleware(request, {}, jest.fn());
-
-        expect(request.rawBody).toBe(rawBody);
     });
 });

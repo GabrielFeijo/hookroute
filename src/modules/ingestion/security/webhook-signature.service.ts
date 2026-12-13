@@ -1,44 +1,62 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { AppConfigService } from '../../../config/app-config.service';
+import { SignatureRejectionReason } from '../../../domain/enums';
 
 @Injectable()
 export class WebhookSignatureService {
-    private readonly toleranceMs = Number(process.env.WEBHOOK_SIGNATURE_TOLERANCE_MS ?? 300000);
+    private readonly config: AppConfigService;
 
-    isSignatureRequired() {
-        return Boolean(process.env.WEBHOOK_SECRET);
+    constructor(@Optional() config?: AppConfigService) {
+        this.config = config ?? new AppConfigService();
     }
 
-    verify(rawBody: Buffer | undefined, timestamp: string | undefined, signature: string | undefined) {
-        const secret = process.env.WEBHOOK_SECRET;
+    isSignatureRequired() {
+        return Boolean(this.config.webhookSecret);
+    }
+
+    rejectionReason(
+        rawBody: Buffer | undefined,
+        timestamp: string | undefined,
+        signature: string | undefined,
+    ): SignatureRejectionReason | null {
+        const secret = this.config.webhookSecret;
         if (!secret) {
-            return true;
+            return null;
         }
 
-        if (!rawBody) {
-            return false;
+        if (!rawBody || rawBody.length === 0 || !timestamp || !signature) {
+            return SignatureRejectionReason.MISSING_HEADERS;
         }
 
-        if (!signature) {
-            return false;
+        if (timestamp.trim().length === 0) {
+            return SignatureRejectionReason.MALFORMED_TIMESTAMP;
         }
 
         const timestampMs = Number(timestamp);
         if (!Number.isFinite(timestampMs)) {
-            return false;
+            return SignatureRejectionReason.MALFORMED_TIMESTAMP;
         }
 
-        if (Math.abs(Date.now() - timestampMs) > this.toleranceMs) {
-            return false;
+        if (Math.abs(Date.now() - timestampMs) > this.config.webhookSignatureToleranceMs) {
+            return SignatureRejectionReason.TIMESTAMP_OUT_OF_TOLERANCE;
         }
 
-        const expected = this.sign(rawBody, timestamp as string, secret);
-        return this.safeCompare(signature, expected);
+        const expected = this.sign(rawBody, timestamp, secret);
+        if (!this.safeCompare(signature, expected)) {
+            return SignatureRejectionReason.SIGNATURE_MISMATCH;
+        }
+
+        return null;
     }
 
-    sign(rawBody: Buffer | string, timestamp: string, secret = process.env.WEBHOOK_SECRET ?? '') {
-        const body = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
-        const digest = createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+    verify(rawBody: Buffer | undefined, timestamp: string | undefined, signature: string | undefined) {
+        return this.rejectionReason(rawBody, timestamp, signature) === null;
+    }
+
+    sign(rawBody: Buffer | string, timestamp: string, secret = this.config.webhookSecret ?? '') {
+        const bodyBytes = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8');
+        const digest = createHmac('sha256', secret).update(timestamp).update('.').update(bodyBytes).digest('hex');
 
         return `sha256=${digest}`;
     }
