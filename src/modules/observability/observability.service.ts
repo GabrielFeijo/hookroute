@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { HealthStatus } from '../../domain/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 
@@ -17,11 +18,14 @@ export class ObservabilityService {
             }
 
             return {
-                status: 'down',
+                status: HealthStatus.DOWN,
                 message: check.reason instanceof Error ? check.reason.message : 'Unknown failure',
             };
         });
-        const status = database.status === 'up' && queues.status === 'up' ? 'ok' : 'degraded';
+        const status =
+            database.status === HealthStatus.UP && queues.status === HealthStatus.UP
+                ? HealthStatus.OK
+                : HealthStatus.DEGRADED;
 
         return {
             status,
@@ -49,13 +53,13 @@ export class ObservabilityService {
     private async checkDatabase() {
         await this.prisma.$queryRaw`SELECT 1`;
 
-        return { status: 'up' };
+        return { status: HealthStatus.UP };
     }
 
     private async checkQueues() {
         await this.queueService.getQueueMetrics();
 
-        return { status: 'up' };
+        return { status: HealthStatus.UP };
     }
 
     private async getEventMetrics() {

@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { TelemetryModule } from '../modules/telemetry/telemetry.module';
 import { AppConfigService } from './app-config.service';
 import { validateEnvironment } from './environment';
 
@@ -11,6 +12,7 @@ import { validateEnvironment } from './environment';
             cache: true,
             validate: validateEnvironment,
         }),
+        TelemetryModule,
     ],
     providers: [
         {
@@ -18,6 +20,6 @@ import { validateEnvironment } from './environment';
             useFactory: () => new AppConfigService(process.env),
         },
     ],
-    exports: [AppConfigService],
+    exports: [AppConfigService, TelemetryModule],
 })
 export class ConfigurationModule {}

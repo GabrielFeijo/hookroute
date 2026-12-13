@@ -7,6 +7,7 @@ import { IngestionModule } from './ingestion/ingestion.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QueueModule } from './queue/queue.module';
+import { TelemetryModule } from './telemetry/telemetry.module';
 import { WorkersModule } from './workers/workers.module';
 
 describe('Nest modules', () => {
@@ -20,6 +21,7 @@ describe('Nest modules', () => {
         expect(ObservabilityModule).toBeDefined();
         expect(PrismaModule).toBeDefined();
         expect(QueueModule).toBeDefined();
+        expect(TelemetryModule).toBeDefined();
         expect(WorkersModule).toBeDefined();
     });
 });
