@@ -39,26 +39,19 @@ services:
     volumes:
       - ./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki_data:/loki
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
 
   tempo:
     image: grafana/tempo:2.10.11
     restart: unless-stopped
+    user: "0:0"
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     ports:
       - "${TEMPO_HOST_PORT:-3200}:3200"
     volumes:
       - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo_data:/var/tempo
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3200/ready >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
+    depends_on:
+      - mimir
 
   mimir:
     image: grafana/mimir:2.17.12
@@ -69,11 +62,6 @@ services:
     volumes:
       - ./observability/mimir/mimir.yaml:/etc/mimir/mimir.yaml:ro
       - mimir_data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9009/ready >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 25
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.21.1
@@ -103,12 +91,9 @@ services:
     volumes:
       - ./observability/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
     depends_on:
-      loki:
-        condition: service_healthy
-      tempo:
-        condition: service_healthy
-      mimir:
-        condition: service_healthy
+      - loki
+      - tempo
+      - mimir
 
   grafana:
     image: grafana/grafana:13.3.3-slim
@@ -119,25 +104,20 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/hookroute-overview.json
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor tempoSearch
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     depends_on:
-      loki:
-        condition: service_healthy
-      tempo:
-        condition: service_healthy
-      mimir:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
+      - loki
+      - tempo
+      - mimir
 
   migrate:
     build:
