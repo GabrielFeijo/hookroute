@@ -1,19 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
-import type { WebhookEventStatus } from '../event-audit.service';
+import { WebhookEventStatus } from '../../../domain/enums';
 
-export const WEBHOOK_EVENT_STATUSES: WebhookEventStatus[] = [
-    'received',
-    'queued',
-    'processing',
-    'delivered',
-    'failed',
-    'dead_lettered',
-];
+export const WEBHOOK_EVENT_STATUSES: WebhookEventStatus[] = Object.values(WebhookEventStatus);
 
 export class ListEventsQueryDto {
-    @ApiPropertyOptional({ enum: WEBHOOK_EVENT_STATUSES, example: 'delivered' })
+    @ApiPropertyOptional({ enum: WebhookEventStatus, example: WebhookEventStatus.DELIVERED })
     @IsOptional()
     @IsIn(WEBHOOK_EVENT_STATUSES)
     status?: WebhookEventStatus;

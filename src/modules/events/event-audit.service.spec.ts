@@ -1,4 +1,6 @@
-import { Logger } from '@nestjs/common';
+import type { StructuredLogger } from '../../common/logger/structured.logger';
+import { WebhookEventStatus } from '../../domain/enums';
+import type { PrismaService } from '../prisma/prisma.service';
 import { EventAuditService } from './event-audit.service';
 
 describe('EventAuditService', () => {
@@ -31,7 +33,7 @@ describe('EventAuditService', () => {
                     eventType: 'order.created',
                     provider: 'ingestion-api',
                     jobId: 'job-1',
-                    status: 'delivered',
+                    status: WebhookEventStatus.DELIVERED,
                     payload: { id: 'abc-123' },
                     lastError: null,
                     createdAt: new Date('2026-07-18T00:00:00.000Z'),
@@ -41,10 +43,15 @@ describe('EventAuditService', () => {
         ]);
         prisma.webhookEvent.count.mockReturnValue('count-query');
         prisma.webhookEvent.findMany.mockReturnValue('find-query');
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await expect(
-            service.listEvents({ status: 'delivered', eventType: 'order.created', limit: 10, offset: 5 }),
+            service.listEvents({
+                status: WebhookEventStatus.DELIVERED,
+                eventType: 'order.created',
+                limit: 10,
+                offset: 5,
+            }),
         ).resolves.toEqual(
             expect.objectContaining({
                 total: 1,
@@ -54,10 +61,10 @@ describe('EventAuditService', () => {
         );
 
         expect(prisma.webhookEvent.count).toHaveBeenCalledWith({
-            where: { eventType: 'order.created', status: 'delivered' },
+            where: { eventType: 'order.created', status: WebhookEventStatus.DELIVERED },
         });
         expect(prisma.webhookEvent.findMany).toHaveBeenCalledWith({
-            where: { eventType: 'order.created', status: 'delivered' },
+            where: { eventType: 'order.created', status: WebhookEventStatus.DELIVERED },
             orderBy: { createdAt: 'desc' },
             take: 10,
             skip: 5,
@@ -69,12 +76,12 @@ describe('EventAuditService', () => {
         prisma.$transaction.mockResolvedValue([0, []]);
         prisma.webhookEvent.count.mockReturnValue('count-query');
         prisma.webhookEvent.findMany.mockReturnValue('find-query');
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await service.listEvents({ failureOnly: true });
 
         expect(prisma.webhookEvent.count).toHaveBeenCalledWith({
-            where: { status: { in: ['failed', 'dead_lettered'] } },
+            where: { status: { in: [WebhookEventStatus.FAILED, WebhookEventStatus.DEAD_LETTERED] } },
         });
     });
 
@@ -83,7 +90,7 @@ describe('EventAuditService', () => {
         prisma.$transaction.mockResolvedValue([0, []]);
         prisma.webhookEvent.count.mockReturnValue('count-query');
         prisma.webhookEvent.findMany.mockReturnValue('find-query');
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await expect(service.listEvents({ jobId: 'job-1' })).resolves.toEqual({
             total: 0,
@@ -105,7 +112,7 @@ describe('EventAuditService', () => {
         prisma.webhookEvent.findUnique
             .mockResolvedValueOnce({ id: 'event-1' })
             .mockResolvedValueOnce({ id: 'event-2' });
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await expect(service.getEventById('event-1')).resolves.toEqual({ id: 'event-1' });
         await expect(service.getEventByIdempotencyKey('evt_123')).resolves.toEqual({ id: 'event-2' });
@@ -115,60 +122,74 @@ describe('EventAuditService', () => {
         expect(prisma.webhookEvent.findUnique).toHaveBeenLastCalledWith({ where: { idempotencyKey: 'evt_123' } });
     });
 
-    it('records received events with provider, idempotency and serialized payload', async () => {
+    it('records received events with provider, idempotency, optional correlationId, and serialized payload', async () => {
         const prisma = createPrisma();
         prisma.webhookEvent.create.mockResolvedValue({ id: 'event-1' });
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await expect(service.recordReceived(payload)).resolves.toEqual({ event: { id: 'event-1' }, created: true });
-
         expect(prisma.webhookEvent.create).toHaveBeenCalledWith({
             data: {
                 eventType: 'order.created',
                 provider: 'ingestion-api',
                 idempotencyKey: 'evt_123',
-                status: 'received',
+                status: WebhookEventStatus.RECEIVED,
                 payload,
+            },
+        });
+
+        const correlatedPayload = { ...payload, correlationId: 'corr-42' };
+        await service.recordReceived(correlatedPayload);
+        expect(prisma.webhookEvent.create).toHaveBeenLastCalledWith({
+            data: {
+                eventType: 'order.created',
+                provider: 'ingestion-api',
+                idempotencyKey: 'evt_123',
+                correlationId: 'corr-42',
+                status: WebhookEventStatus.RECEIVED,
+                payload: correlatedPayload,
             },
         });
     });
 
-    it('propagates recordReceived persistence failures', async () => {
-        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    it('propagates recordReceived persistence failures and emits structured error log', async () => {
+        const logger = { error: jest.fn() };
         const prisma = createPrisma();
         prisma.webhookEvent.create.mockRejectedValue(new Error('database offline'));
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(
+            prisma as unknown as PrismaService,
+            logger as unknown as StructuredLogger,
+        );
 
         await expect(service.recordReceived(payload)).rejects.toThrow('database offline');
         expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
-        expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status received: database offline');
-        loggerSpy.mockRestore();
+        expect(logger.error).toHaveBeenCalledWith('Failed to persist webhook audit status received: database offline', {
+            code_function: 'EventAuditService.logPersistenceError',
+            status: WebhookEventStatus.RECEIVED,
+            error: 'database offline',
+        });
     });
 
     it.each([null, undefined, 'database offline', 503, {}, { code: 'P2024' }, { code: null }])(
         'does not treat a non-P2002 persistence failure as an idempotency race %#',
         async (failure) => {
-            const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
             const prisma = createPrisma();
             prisma.webhookEvent.create.mockRejectedValue(failure);
-            const service = new EventAuditService(prisma as any);
+            const service = new EventAuditService(prisma as unknown as PrismaService);
 
             await expect(service.recordReceived(payload)).rejects.toBe(failure);
             expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
-            loggerSpy.mockRestore();
         },
     );
 
     it('does not perform idempotency recovery when the payload has no idempotency key', async () => {
-        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
         const prisma = createPrisma();
         const conflict = { code: 'P2002' };
         prisma.webhookEvent.create.mockRejectedValue(conflict);
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await expect(service.recordReceived({ ...payload, idempotencyKey: undefined })).rejects.toBe(conflict);
         expect(prisma.webhookEvent.findUnique).not.toHaveBeenCalled();
-        loggerSpy.mockRestore();
     });
 
     it('returns the existing event after an idempotency race', async () => {
@@ -176,36 +197,37 @@ describe('EventAuditService', () => {
         const existingEvent = { id: 'event-1', idempotencyKey: 'evt_123' };
         prisma.webhookEvent.create.mockRejectedValue({ code: 'P2002' });
         prisma.webhookEvent.findUnique.mockResolvedValue(existingEvent);
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await expect(service.recordReceived(payload)).resolves.toEqual({ event: existingEvent, created: false });
         expect(prisma.webhookEvent.findUnique).toHaveBeenCalledWith({ where: { idempotencyKey: 'evt_123' } });
     });
 
     it('propagates an idempotency conflict when the winning event cannot be read', async () => {
-        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+        const logger = { error: jest.fn() };
         const prisma = createPrisma();
         const conflict = { code: 'P2002' };
         prisma.webhookEvent.create.mockRejectedValue(conflict);
         prisma.webhookEvent.findUnique.mockResolvedValue(null);
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(
+            prisma as unknown as PrismaService,
+            logger as unknown as StructuredLogger,
+        );
 
         await expect(service.recordReceived(payload)).rejects.toBe(conflict);
-        expect(loggerSpy).toHaveBeenCalled();
-        loggerSpy.mockRestore();
+        expect(logger.error).toHaveBeenCalledTimes(1);
     });
 
-    it('marks queued events with undefined job id when queue did not return one', async () => {
+    it('marks queued events with undefined or numeric job id and optional correlationId', async () => {
         const prisma = createPrisma();
         prisma.webhookEvent.update.mockResolvedValue({ id: 'event-1' });
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await service.markQueued('event-1', undefined, payload);
-
         expect(prisma.webhookEvent.update).toHaveBeenCalledWith({
             where: { id: 'event-1' },
             data: {
-                status: 'queued',
+                status: WebhookEventStatus.QUEUED,
                 jobId: undefined,
                 payload: {
                     ...payload,
@@ -214,22 +236,17 @@ describe('EventAuditService', () => {
                 },
             },
         });
-    });
 
-    it('marks queued events with job id and audit payload', async () => {
-        const prisma = createPrisma();
-        prisma.webhookEvent.update.mockResolvedValue({ id: 'event-1' });
-        const service = new EventAuditService(prisma as any);
-
-        await service.markQueued('event-1', 42, payload);
-
-        expect(prisma.webhookEvent.update).toHaveBeenCalledWith({
+        await service.markQueued('event-1', 42, { ...payload, correlationId: 'corr-99' });
+        expect(prisma.webhookEvent.update).toHaveBeenLastCalledWith({
             where: { id: 'event-1' },
             data: {
-                status: 'queued',
+                status: WebhookEventStatus.QUEUED,
                 jobId: '42',
+                correlationId: 'corr-99',
                 payload: {
                     ...payload,
+                    correlationId: 'corr-99',
                     auditEventId: 'event-1',
                     jobId: 42,
                 },
@@ -239,7 +256,7 @@ describe('EventAuditService', () => {
 
     it('ignores lifecycle updates without an event id', async () => {
         const prisma = createPrisma();
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await service.markQueued(undefined, 'job-1', payload);
         await service.markProcessing(undefined);
@@ -250,7 +267,7 @@ describe('EventAuditService', () => {
     it('persists processing, delivered and failure lifecycle states', async () => {
         const prisma = createPrisma();
         prisma.webhookEvent.update.mockResolvedValue({ id: 'event-1' });
-        const service = new EventAuditService(prisma as any);
+        const service = new EventAuditService(prisma as unknown as PrismaService);
 
         await service.markProcessing('event-1');
         await service.markDelivered('event-1');
@@ -259,44 +276,51 @@ describe('EventAuditService', () => {
 
         expect(prisma.webhookEvent.update).toHaveBeenNthCalledWith(1, {
             where: { id: 'event-1' },
-            data: { status: 'processing' },
+            data: { status: WebhookEventStatus.PROCESSING },
         });
         expect(prisma.webhookEvent.update).toHaveBeenNthCalledWith(2, {
             where: { id: 'event-1' },
-            data: { status: 'delivered', lastError: null },
+            data: { status: WebhookEventStatus.DELIVERED, lastError: null },
         });
         expect(prisma.webhookEvent.update).toHaveBeenNthCalledWith(3, {
             where: { id: 'event-1' },
-            data: { status: 'failed', lastError: 'temporary failure' },
+            data: { status: WebhookEventStatus.FAILED, lastError: 'temporary failure' },
         });
         expect(prisma.webhookEvent.update).toHaveBeenNthCalledWith(4, {
             where: { id: 'event-1' },
-            data: { status: 'dead_lettered', lastError: 'permanent failure' },
+            data: { status: WebhookEventStatus.DEAD_LETTERED, lastError: 'permanent failure' },
         });
     });
 
-    it('swallows lifecycle update persistence errors', async () => {
-        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    it('rethrows lifecycle update persistence errors instead of silently swallowing them', async () => {
+        const logger = { error: jest.fn() };
         const prisma = createPrisma();
-        prisma.webhookEvent.update.mockRejectedValue(new Error('database offline'));
-        const service = new EventAuditService(prisma as any);
-
-        await expect(service.markProcessing('event-1')).resolves.toBeUndefined();
-        expect(loggerSpy).toHaveBeenCalledWith('Failed to persist webhook audit status processing: database offline');
-        loggerSpy.mockRestore();
-    });
-
-    it('logs unknown persistence errors when the thrown value is not an Error', async () => {
-        const loggerSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation();
-        const prisma = createPrisma();
-        prisma.webhookEvent.update.mockRejectedValue('offline');
-        const service = new EventAuditService(prisma as any);
-
-        await service.markProcessing('event-1');
-
-        expect(loggerSpy).toHaveBeenCalledWith(
-            'Failed to persist webhook audit status processing: Unknown persistence error',
+        prisma.webhookEvent.update
+            .mockRejectedValueOnce(new Error('database offline'))
+            .mockRejectedValueOnce('raw failure');
+        const service = new EventAuditService(
+            prisma as unknown as PrismaService,
+            logger as unknown as StructuredLogger,
         );
-        loggerSpy.mockRestore();
+
+        await expect(service.markProcessing('event-1')).rejects.toThrow('database offline');
+        expect(logger.error).toHaveBeenCalledWith(
+            'Failed to persist webhook audit status processing: database offline',
+            {
+                code_function: 'EventAuditService.logPersistenceError',
+                status: WebhookEventStatus.PROCESSING,
+                error: 'database offline',
+            },
+        );
+
+        await expect(service.markProcessing('event-1')).rejects.toBe('raw failure');
+        expect(logger.error).toHaveBeenLastCalledWith(
+            'Failed to persist webhook audit status processing: Unknown persistence error',
+            {
+                code_function: 'EventAuditService.logPersistenceError',
+                status: WebhookEventStatus.PROCESSING,
+                error: 'Unknown persistence error',
+            },
+        );
     });
 });

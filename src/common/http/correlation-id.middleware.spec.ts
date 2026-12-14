@@ -19,15 +19,17 @@ describe('correlationIdMiddleware', () => {
     });
 
     it('generates a correlation ID when missing or blank', () => {
-        const request = { headers: { 'x-correlation-id': '   ' } } as unknown as CorrelatedRequest;
-        const response = { setHeader: jest.fn() } as any;
-        const next = jest.fn();
+        for (const header of [undefined, '   ']) {
+            const request = { headers: { 'x-correlation-id': header } } as unknown as CorrelatedRequest;
+            const response = { setHeader: jest.fn() } as any;
+            const next = jest.fn();
 
-        correlationIdMiddleware(request, response, next);
+            correlationIdMiddleware(request, response, next);
 
-        expect(request.correlationId).toMatch(/^[0-9a-f-]{36}$/);
-        expect(response.setHeader).toHaveBeenCalledWith('x-correlation-id', request.correlationId);
-        expect(next).toHaveBeenCalled();
+            expect(request.correlationId).toMatch(/^[0-9a-f-]{36}$/);
+            expect(response.setHeader).toHaveBeenCalledWith('x-correlation-id', request.correlationId);
+            expect(next).toHaveBeenCalled();
+        }
     });
 
     it('uses the first incoming correlation ID when header is repeated', () => {

@@ -10,5 +10,6 @@ import { PipelineGaugeCollector } from './pipeline-gauge.collector';
     imports: [PrismaModule, QueueModule],
     controllers: [ObservabilityController],
     providers: [ObservabilityService, PipelineGaugeCollector, AdminApiKeyGuard],
+    exports: [ObservabilityService],
 })
 export class ObservabilityModule {}
