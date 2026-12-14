@@ -1,0 +1,2704 @@
+{
+    "uid": "hookroute-overview",
+    "title": "HookRoute \u00b7 Command Center",
+    "description": "End-to-end health of the NestJS & BullMQ webhook pipeline: ingestion, queues, delivery, resilience, traces and logs.",
+    "tags": ["hookroute", "nestjs", "overview", "slo"],
+    "schemaVersion": 41,
+    "version": 1,
+    "editable": true,
+    "graphTooltip": 1,
+    "timezone": "browser",
+    "refresh": "10s",
+    "time": {
+        "from": "now-30m",
+        "to": "now"
+    },
+    "timepicker": {
+        "refresh_intervals": ["5s", "10s", "30s", "1m", "5m"]
+    },
+    "templating": {
+        "list": []
+    },
+    "annotations": {
+        "list": [
+            {
+                "builtIn": 1,
+                "datasource": {
+                    "type": "grafana",
+                    "uid": "-- Grafana --"
+                },
+                "enable": true,
+                "hide": true,
+                "iconColor": "rgba(0, 211, 255, 1)",
+                "name": "Annotations & Alerts",
+                "type": "dashboard"
+            }
+        ]
+    },
+    "links": [
+        {
+            "title": "Logs explorer",
+            "type": "link",
+            "url": "/d/hookroute-logs/hookroute-logs-explorer",
+            "icon": "doc",
+            "targetBlank": false
+        },
+        {
+            "title": "Traces & service map",
+            "type": "link",
+            "url": "/d/hookroute-traces/hookroute-traces-service-map",
+            "icon": "bolt",
+            "targetBlank": false
+        },
+        {
+            "title": "Node.js V8 & infrastructure",
+            "type": "link",
+            "url": "/d/hookroute-infra/hookroute-node-js-v8-infrastructure",
+            "icon": "dashboard",
+            "targetBlank": false
+        }
+    ],
+    "panels": [
+        {
+            "id": 1,
+            "type": "row",
+            "title": "Service level at a glance",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 0
+            },
+            "panels": []
+        },
+        {
+            "title": "Ingestion throughput",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum(rate(hookroute_ingestion_events_total{result=\"accepted\"}[$__rate_interval]))",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Webhooks accepted per second (excludes duplicates).",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 2
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 2,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 0,
+                "y": 1
+            }
+        },
+        {
+            "title": "Delivery success rate",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum(increase(hookroute_delivery_attempts_total{outcome=\"delivered\"}[$__range])) / clamp_min(sum(increase(hookroute_delivery_attempts_total{outcome=~\"delivered|retry_scheduled|dead_lettered\"}[$__range])), 1)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Share of delivery attempts that succeeded in the selected range.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percentunit",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "red",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 0.9
+                            },
+                            {
+                                "color": "green",
+                                "value": 0.99
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 1
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 3,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 4,
+                "y": 1
+            }
+        },
+        {
+            "title": "Ingestion p95",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_bucket{service_name=\"hookroute-api\", uri=\"/api/ingestion/webhooks\", method=\"POST\"}[$__rate_interval])))",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "95th percentile latency of POST /api/ingestion/webhooks.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 250
+                            },
+                            {
+                                "color": "red",
+                                "value": 1000
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 4,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 8,
+                "y": 1
+            }
+        },
+        {
+            "title": "End-to-end p95",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(hookroute_event_end_to_end_bucket[$__rate_interval])))",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Ingestion to terminal delivery latency (includes retry backoff).",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 2000
+                            },
+                            {
+                                "color": "red",
+                                "value": 10000
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 5,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 12,
+                "y": 1
+            }
+        },
+        {
+            "title": "Dead-lettered",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "max(hookroute_events_stored{status=\"dead_lettered\"}) or vector(0)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Events currently in dead_lettered state in PostgreSQL.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "red",
+                                "value": 1
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 6,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 16,
+                "y": 1
+            }
+        },
+        {
+            "title": "In flight",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum(max by (status) (hookroute_events_stored{status=~\"queued|processing|failed\"})) or vector(0)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Events queued, processing or waiting for retry right now.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 50
+                            },
+                            {
+                                "color": "red",
+                                "value": 500
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 7,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 20,
+                "y": 1
+            }
+        },
+        {
+            "title": "Circuit breaker",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "max(hookroute_egress_circuit_state{service_name=\"hookroute-worker\"})",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Worst state across egress destinations.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "none",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 1
+                            },
+                            {
+                                "color": "red",
+                                "value": 2
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "mappings": [
+                        {
+                            "type": "value",
+                            "options": {
+                                "0": {
+                                    "text": "CLOSED",
+                                    "color": "green"
+                                },
+                                "1": {
+                                    "text": "HALF-OPEN",
+                                    "color": "yellow"
+                                },
+                                "2": {
+                                    "text": "OPEN",
+                                    "color": "red"
+                                }
+                            }
+                        }
+                    ]
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "none",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 8,
+            "gridPos": {
+                "h": 3,
+                "w": 4,
+                "x": 0,
+                "y": 5
+            }
+        },
+        {
+            "title": "Queue backlog",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum(max by (state) (hookroute_queue_jobs{queue=\"webhook-events\", state=~\"waiting|active|delayed\"})) or vector(0)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "BullMQ jobs currently waiting, active or delayed in Redis.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 100
+                            },
+                            {
+                                "color": "red",
+                                "value": 1000
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 9,
+            "gridPos": {
+                "h": 3,
+                "w": 4,
+                "x": 4,
+                "y": 5
+            }
+        },
+        {
+            "title": "Delayed retries",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "max(hookroute_queue_jobs{queue=\"webhook-events\", state=\"delayed\"}) or vector(0)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "BullMQ jobs waiting in exponential backoff retry schedule.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 20
+                            },
+                            {
+                                "color": "red",
+                                "value": 200
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 10,
+            "gridPos": {
+                "h": 3,
+                "w": 4,
+                "x": 8,
+                "y": 5
+            }
+        },
+        {
+            "title": "Duplicate ratio",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum(increase(hookroute_ingestion_events_total{result=\"duplicate\"}[$__range])) / clamp_min(sum(increase(hookroute_ingestion_events_total[$__range])), 1)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Idempotent replays of an already-known eventId.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "percentunit",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 0.2
+                            },
+                            {
+                                "color": "red",
+                                "value": 0.5
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 1
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 11,
+            "gridPos": {
+                "h": 3,
+                "w": 4,
+                "x": 12,
+                "y": 5
+            }
+        },
+        {
+            "title": "Signature rejects",
+            "type": "stat",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum(increase(hookroute_ingestion_signature_rejected_total[$__range])) or vector(0)",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Requests rejected by raw Buffer HMAC verification.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 1
+                            },
+                            {
+                                "color": "red",
+                                "value": 50
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 12,
+            "gridPos": {
+                "h": 3,
+                "w": 4,
+                "x": 16,
+                "y": 5
+            }
+        },
+        {
+            "title": "Errors in logs",
+            "type": "stat",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\"hookroute-.*\"} | detected_level=\"ERROR\" [$__range])) or vector(0)",
+                    "refId": "A",
+                    "queryType": "instant",
+                    "instant": true
+                }
+            ],
+            "description": "ERROR-level log records in the selected range.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 1
+                            },
+                            {
+                                "color": "red",
+                                "value": 20
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    },
+                    "decimals": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "area",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 13,
+            "gridPos": {
+                "h": 3,
+                "w": 4,
+                "x": 20,
+                "y": 5
+            }
+        },
+        {
+            "id": 14,
+            "type": "row",
+            "title": "Ingestion API",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 8
+            },
+            "panels": []
+        },
+        {
+            "title": "Ingestion throughput by result",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (result) (rate(hookroute_ingestion_events_total[$__rate_interval]))",
+                    "legendFormat": "{{result}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "accepted"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "duplicate"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "blue"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "table",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": ["mean", "max"]
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 15,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 0,
+                "y": 9
+            }
+        },
+        {
+            "title": "Ingestion latency (ms)",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_requests_bucket{service_name=\"hookroute-api\", uri=\"/api/ingestion/webhooks\", method=\"POST\"}[$__rate_interval])))",
+                    "legendFormat": "p50",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_bucket{service_name=\"hookroute-api\", uri=\"/api/ingestion/webhooks\", method=\"POST\"}[$__rate_interval])))",
+                    "legendFormat": "p95",
+                    "refId": "B",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_bucket{service_name=\"hookroute-api\", uri=\"/api/ingestion/webhooks\", method=\"POST\"}[$__rate_interval])))",
+                    "legendFormat": "p99",
+                    "refId": "C",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 8,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "none",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "p50"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "p95"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "yellow"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "p99"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "table",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": ["mean", "max"]
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 16,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 8,
+                "y": 9
+            }
+        },
+        {
+            "title": "HTTP responses by status",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (status) (rate(http_server_requests_count{service_name=\"hookroute-api\", uri!=\"/api/health\"}[$__rate_interval]))",
+                    "legendFormat": "{{status}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Includes 202 (accepted), 200 (queries), 400 (validation), 401 (signature/admin key) and 5xx.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "reqps",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "202"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "200"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "400"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "yellow"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "401"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "orange"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "500"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "table",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": ["sum"]
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 17,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 16,
+                "y": 9
+            }
+        },
+        {
+            "id": 18,
+            "type": "row",
+            "title": "Pipeline: BullMQ \u2192 Redis \u2192 worker",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 17
+            },
+            "panels": []
+        },
+        {
+            "title": "Events by lifecycle status",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "max by (status) (hookroute_events_stored)",
+                    "legendFormat": "{{status}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Rows in WebhookEvent by lifecycle status.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "delivered"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "queued"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "blue"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "processing"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "purple"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "failed"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "orange"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "dead_lettered"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "received"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "semi-dark-blue"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "table",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": ["last"]
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 19,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 0,
+                "y": 18
+            }
+        },
+        {
+            "title": "BullMQ queue depth by state",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "max by (queue, state) (hookroute_queue_jobs)",
+                    "legendFormat": "{{queue}} \u00b7 {{state}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "BullMQ job counts across webhook-events and webhook-events-dlq.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "none",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 20,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 8,
+                "y": 18
+            }
+        },
+        {
+            "title": "BullMQ enqueue latency (ms)",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.95, sum by (le, queue) (rate(hookroute_queue_enqueue_duration_bucket[$__rate_interval])))",
+                    "legendFormat": "p95 \u00b7 {{queue}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.50, sum by (le, queue) (rate(hookroute_queue_enqueue_duration_bucket[$__rate_interval])))",
+                    "legendFormat": "p50 \u00b7 {{queue}}",
+                    "refId": "B",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Time required for BullMQ to persist jobs into Redis.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "none",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 21,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 16,
+                "y": 18
+            }
+        },
+        {
+            "id": 22,
+            "type": "row",
+            "title": "Delivery & resilience",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 26
+            },
+            "panels": []
+        },
+        {
+            "title": "Delivery attempts by outcome",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (outcome) (rate(hookroute_delivery_attempts_total[$__rate_interval]))",
+                    "legendFormat": "{{outcome}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "delivered"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "retry_scheduled"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "orange"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "dead_lettered"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "superseded"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "semi-dark-blue"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "table",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": ["sum"]
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 23,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 0,
+                "y": 27
+            }
+        },
+        {
+            "title": "Egress latency by outcome (ms)",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.95, sum by (le, outcome) (rate(hookroute_egress_bucket[$__rate_interval])))",
+                    "legendFormat": "p95 \u00b7 {{outcome}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "histogram_quantile(0.50, sum by (le, outcome) (rate(hookroute_egress_bucket[$__rate_interval])))",
+                    "legendFormat": "p50 \u00b7 {{outcome}}",
+                    "refId": "B",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Latency of outbound HTTP or simulated dispatch.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 5,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "none",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 24,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 8,
+                "y": 27
+            }
+        },
+        {
+            "title": "Egress result classes",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (outcome, status_class) (rate(hookroute_egress_count[$__rate_interval]))",
+                    "legendFormat": "{{outcome}} {{status_class}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "success/failure by HTTP class; circuit_open short-circuits without outbound call.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ops",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 25,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 16,
+                "y": 27
+            }
+        },
+        {
+            "title": "Retries by attempt number",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (attempt) (increase(hookroute_delivery_attempts_total{outcome=\"retry_scheduled\"}[$__interval]))",
+                    "legendFormat": "attempt {{attempt}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "How deep into the BullMQ exponential backoff schedule retries go.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "bars",
+                        "lineWidth": 2,
+                        "fillOpacity": 70,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 26,
+            "gridPos": {
+                "h": 7,
+                "w": 8,
+                "x": 0,
+                "y": 35
+            }
+        },
+        {
+            "title": "Circuit breaker",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "max(hookroute_egress_circuit_state{service_name=\"hookroute-worker\"})",
+                    "legendFormat": "state (0 closed \u00b7 1 half-open \u00b7 2 open)",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                },
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (to) (increase(hookroute_egress_circuit_transitions_total[$__interval]))",
+                    "legendFormat": "\u2192 {{to}}",
+                    "refId": "B",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "Per-destination breakers; line is worst state, series B tracks transitions.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "line",
+                        "lineWidth": 2,
+                        "fillOpacity": 15,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "none",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "line+area"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 1
+                            },
+                            {
+                                "color": "red",
+                                "value": 2
+                            }
+                        ]
+                    },
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 27,
+            "gridPos": {
+                "h": 7,
+                "w": 8,
+                "x": 8,
+                "y": 35
+            }
+        },
+        {
+            "title": "Dead-letter queue by reason",
+            "type": "timeseries",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (reason) (increase(hookroute_dlq_messages_total[$__interval]))",
+                    "legendFormat": "{{reason}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "time_series"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "bars",
+                        "lineWidth": 2,
+                        "fillOpacity": 80,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "max_attempts_exhausted"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "malformed_message"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "orange"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 28,
+            "gridPos": {
+                "h": 7,
+                "w": 8,
+                "x": 16,
+                "y": 35
+            }
+        },
+        {
+            "title": "Worker processing time distribution (ms)",
+            "type": "heatmap",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (le) (increase(hookroute_consume_bucket[$__rate_interval]))",
+                    "legendFormat": "{{le}}",
+                    "refId": "A",
+                    "instant": false,
+                    "range": true,
+                    "format": "heatmap"
+                }
+            ],
+            "description": "Heatmap of BullMQ consumer spans (audit + egress + persistence).",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "ms"
+                },
+                "overrides": []
+            },
+            "options": {
+                "calculate": false,
+                "color": {
+                    "mode": "scheme",
+                    "scheme": "Turbo",
+                    "fill": "dark-orange",
+                    "scale": "exponential",
+                    "exponent": 0.5,
+                    "steps": 64,
+                    "reverse": false
+                },
+                "cellGap": 1,
+                "yAxis": {
+                    "axisPlacement": "left",
+                    "unit": "ms"
+                },
+                "legend": {
+                    "show": true
+                },
+                "tooltip": {
+                    "mode": "single",
+                    "yHistogram": false,
+                    "showColorScale": false
+                },
+                "rowsFrame": {
+                    "layout": "auto"
+                },
+                "filterValues": {
+                    "le": 1e-9
+                },
+                "showValue": "never"
+            },
+            "id": 29,
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 0,
+                "y": 42
+            }
+        },
+        {
+            "title": "Outcome mix per attempt number",
+            "type": "table",
+            "datasource": {
+                "type": "prometheus",
+                "uid": "mimir"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "prometheus",
+                        "uid": "mimir"
+                    },
+                    "expr": "sum by (attempt, outcome) (increase(hookroute_delivery_attempts_total[$__range]))",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "instant": true,
+                    "range": false,
+                    "format": "table"
+                }
+            ],
+            "description": "Cumulative attempts in the selected range.",
+            "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+            },
+            "options": {
+                "showHeader": true,
+                "cellHeight": "sm",
+                "footer": {
+                    "show": false
+                },
+                "sortBy": [
+                    {
+                        "displayName": "attempts",
+                        "desc": true
+                    }
+                ]
+            },
+            "transformations": [
+                {
+                    "id": "organize",
+                    "options": {
+                        "excludeByName": {
+                            "Time": true
+                        },
+                        "renameByName": {
+                            "Value": "attempts"
+                        }
+                    }
+                }
+            ],
+            "id": 30,
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 12,
+                "y": 42
+            }
+        },
+        {
+            "id": 31,
+            "type": "row",
+            "title": "Traces (Tempo)",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 50
+            },
+            "panels": []
+        },
+        {
+            "title": "Slowest consumer traces (> 500 ms)",
+            "type": "table",
+            "datasource": {
+                "type": "tempo",
+                "uid": "tempo"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "tempo",
+                        "uid": "tempo"
+                    },
+                    "query": "{ name = \"consume webhook-event\" && duration > 500ms }",
+                    "queryType": "traceql",
+                    "refId": "A",
+                    "limit": 20,
+                    "tableType": "traces",
+                    "filters": []
+                }
+            ],
+            "description": "Click a trace ID to see API \u2192 BullMQ \u2192 worker \u2192 egress in one waterfall.",
+            "fieldConfig": {
+                "defaults": {},
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "traceID"
+                        },
+                        "properties": [
+                            {
+                                "id": "links",
+                                "value": [
+                                    {
+                                        "title": "Open trace",
+                                        "url": "/explore?left=%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22queryType%22:%22traceql%22,%22query%22:%22${__value.raw}%22%7D%5D%7D"
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {},
+            "id": 32,
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 0,
+                "y": 51
+            }
+        },
+        {
+            "title": "Failed traces",
+            "type": "table",
+            "datasource": {
+                "type": "tempo",
+                "uid": "tempo"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "tempo",
+                        "uid": "tempo"
+                    },
+                    "query": "{ resource.service.name =~ \"hookroute-.*\" && status = error }",
+                    "queryType": "traceql",
+                    "refId": "A",
+                    "limit": 20,
+                    "tableType": "traces",
+                    "filters": []
+                }
+            ],
+            "description": "Spans that finished with an error (failed egress, 5xx, circuit open).",
+            "fieldConfig": {
+                "defaults": {},
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "traceID"
+                        },
+                        "properties": [
+                            {
+                                "id": "links",
+                                "value": [
+                                    {
+                                        "title": "Open trace",
+                                        "url": "/explore?left=%7B%22datasource%22:%22tempo%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22queryType%22:%22traceql%22,%22query%22:%22${__value.raw}%22%7D%5D%7D"
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {},
+            "id": 33,
+            "gridPos": {
+                "h": 8,
+                "w": 12,
+                "x": 12,
+                "y": 51
+            }
+        },
+        {
+            "id": 34,
+            "type": "row",
+            "title": "Logs (Loki)",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 59
+            },
+            "panels": []
+        },
+        {
+            "title": "Log volume by level",
+            "type": "timeseries",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum by (detected_level) (count_over_time({service_name=~\"hookroute-.*\"} [$__auto]))",
+                    "legendFormat": "{{detected_level}}",
+                    "refId": "A",
+                    "queryType": "range"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "bars",
+                        "lineWidth": 2,
+                        "fillOpacity": 80,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "INFO"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "WARN"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "yellow"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "ERROR"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "DEBUG"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "blue"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 35,
+            "gridPos": {
+                "h": 8,
+                "w": 8,
+                "x": 0,
+                "y": 60
+            }
+        },
+        {
+            "title": "Warnings and errors",
+            "type": "logs",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "{service_name=~\"hookroute-.*\"} | detected_level=~\"WARN|ERROR\"",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "queryType": "range",
+                    "maxLines": 200
+                }
+            ],
+            "description": "Click a log line, then the TraceID button to open the distributed trace in Tempo.",
+            "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+            },
+            "options": {
+                "showTime": true,
+                "showLabels": false,
+                "showCommonLabels": false,
+                "wrapLogMessage": true,
+                "prettifyLogMessage": true,
+                "enableLogDetails": true,
+                "dedupStrategy": "none",
+                "sortOrder": "Descending",
+                "enableInfiniteScrolling": false,
+                "syntaxHighlighting": true
+            },
+            "id": 36,
+            "gridPos": {
+                "h": 8,
+                "w": 16,
+                "x": 8,
+                "y": 60
+            }
+        }
+    ]
+}
