@@ -147,5 +147,4 @@ npm run check          # Verificação estática e formatação com Biome
 npm test -- --runInBand --coverage
 npm run build          # Geração Prisma Client + compilação NestJS
 npm run quality:check  # Gate completo: Biome + Jest + Build
-npm run test:mutation  # Testes de mutação com Stryker
 ```
