@@ -1,251 +1,150 @@
-# 🚀 HookRoute - Backend de Webhooks Assíncronos
+# HookRoute — Backend Assíncrono de Webhooks (NestJS + BullMQ + Grafana LGTM)
 
-> Backend NestJS para ingestão, roteamento, auditoria e processamento assíncrono de webhooks com fila Redis/BullMQ, PostgreSQL, replay operacional, DLQ e observabilidade.
+> Motor de ingestão, fila, auditoria, resiliência e entrega assíncrona de webhooks em **NestJS 11 + BullMQ/Redis + PostgreSQL/Prisma**, com enums fortemente tipados, segurança HTTP endurecida, rastreamento distribuído W3C `traceparent` via **OpenTelemetry** e observabilidade full-stack provisionada com **Grafana LGTM** (`Loki`, `Grafana`, `Tempo` e `Mimir`) + carga automatizada em **k6**.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![NestJS](https://img.shields.io/badge/NestJS-11.1-red?logo=nestjs)](https://nestjs.com/)
+[![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-OTLP-f5a800?logo=opentelemetry)](https://opentelemetry.io/)
+[![Grafana](https://img.shields.io/badge/Grafana-LGTM-F46800?logo=grafana)](https://grafana.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue?logo=postgresql)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-red?logo=redis)](https://redis.io/)
-[![Docker](https://img.shields.io/badge/Docker-Compose-blue?logo=docker)](https://www.docker.com/)
-[![Jest](https://img.shields.io/badge/Jest-30.4-C21325?logo=jest)](https://jestjs.io/)
-
-## 📋 Sobre o Projeto
-
-O **HookRoute** é um backend para receber webhooks com baixa latência, registrar auditoria do ciclo de vida do evento, publicar o processamento em fila e despachar a entrega em um worker separado. A ingestão responde rapidamente com `202 Accepted`, enquanto o processamento pesado fica isolado em BullMQ/Redis.
-
-A proposta do projeto é demonstrar uma arquitetura backend moderna, resiliente e fácil de operar, com separação real entre API, fila, worker, auditoria, egress, segurança e observabilidade.
+[![Jest](https://img.shields.io/badge/Jest-100%25%20Coverage-C21325?logo=jest)](https://jestjs.io/)
 
 ---
 
-## 🌐 Demonstração Local
+## Visão Geral e Destaques de Engenharia
 
-| Serviço | URL | Descrição |
+O **HookRoute** separa estritamente a **API de ingestão** (`hookroute-api`, resposta imediata `202 Accepted`) do **worker de entrega** (`hookroute-worker`, consumo BullMQ, circuit breaker por destino, retentativas com backoff exponencial e Dead-Letter Queue):
+
+- **Domínio e Telemetria Tipados por Enums (`src/domain/enums.ts`):** Eliminação completa de magic strings para ciclo de vida (`WebhookEventStatus`), estados do circuit breaker (`CircuitState`), modos de egress (`EgressMode`), saúde (`HealthStatus`), filas/jobs (`QueueName`, `JobName`) e dimensões de métricas/logs (`IngestionOutcome`, `DeliveryOutcome`, `SignatureRejectionReason`, `DeadLetterReason`, `EgressOutcome`, `ConsumeOutcome`).
+- **Princípio da Responsabilidade Única (SRP):** Módulos coesos e independentes para máquina de estados de resiliência (`DestinationCircuitBreaker`), cliente HTTP outbound anti-SSRF (`EgressHttpClient`), normalização e extração W3C de envelopes BullMQ (`webhook-job-envelope.ts`), servidor de saúde dedicado do worker (`WorkerHealthServer`) e coletores de métricas (`HookRouteMetricsService`, `RuntimeMetricsCollector`, `PipelineGaugeCollector`).
+- **Segurança Endurecida:**
+  - Verificação HMAC-SHA256 executada diretamente sobre o `Buffer` bruto da requisição (`rawBody` real com limite de `1mb`), sem reconstrução sintética via `JSON.stringify` nem recodificação UTF-8.
+  - Rejeição explícita de headers de segurança duplicados (`x-webhook-signature`, `x-webhook-timestamp`, `x-admin-api-key`) e ocultação de `x-powered-by`.
+  - Proteção SSRF em entregas externas com `redirect: 'error'`, envio de `Idempotency-Key`, `X-Correlation-ID` e `traceparent` W3C, além de bloqueio de `payload.data.simulate` em produção (`EGRESS_ALLOW_PAYLOAD_SIMULATION=false` por padrão em `NODE_ENV=production`).
+  - Proteção contra entregas duplicadas após replay operacional (`DeliveryOutcome.SUPERSEDED`) e propagação real de erros de persistência no PostgreSQL.
+- **Observabilidade Full-Stack OpenTelemetry + Grafana LGTM:**
+  - **Traces (Tempo):** Propagação W3C `traceparent` fim a fim (`POST /api/ingestion/webhooks` -> `enqueue webhook-event` `PRODUCER` -> BullMQ -> `consume webhook-event` `CONSUMER` -> `egress dispatch` `CLIENT`), gerando automaticamente o **Service Graph** e métricas RED.
+  - **Metrics (Mimir):** Contadores OTLP (`*_total`), histogramas com buckets explícitos em milissegundos e gauges de pipeline (eventos por status, profundidade BullMQ, estado do circuit breaker) e runtime **Node.js V8 & libuv** (heap V8, RSS, memória externa C++, event loop lag `mean`/`p99`, Event Loop Utilization, handles ativos e CPU).
+  - **Logs Estruturados (Loki):** `StructuredLogger` integrado a `AsyncLocalStorage` e OpenTelemetry Logs API, emitindo JSON enriquecido com `@timestamp`, `level`, `traceId`, `spanId`, `correlationId`, `eventId`, `jobId`, `attempt`, `code_function` e `outcome` com link direto para o trace no Tempo.
+
+---
+
+## Portas e Serviços Locais (Docker Compose)
+
+| Serviço | URL / Porta | Descrição |
 | --- | --- | --- |
-| **API** | [localhost:3000/api](http://localhost:3000/api) | Prefixo principal da API HookRoute |
-| **Swagger** | [localhost:3000/docs](http://localhost:3000/docs) | Documentação OpenAPI |
-| **Health Check** | [localhost:3000/api/health](http://localhost:3000/api/health) | Saúde de banco e filas |
-| **Métricas** | [localhost:3000/api/metrics](http://localhost:3000/api/metrics) | Contadores de filas e eventos |
-| **PostgreSQL** | `localhost:5432` | Banco de dados local via Docker Compose |
-| **Redis** | `localhost:6379` | Broker BullMQ local via Docker Compose |
+| **API (`hookroute-api`)** | `http://localhost:8080/api` | API HTTP de ingestão, auditoria e replay |
+| **Swagger / OpenAPI** | `http://localhost:8080/docs` | Documentação interativa da API |
+| **API Health** | `http://localhost:8080/api/health` | Saúde do PostgreSQL e filas BullMQ |
+| **Worker Health (`hookroute-worker`)** | `http://localhost:8081/health` | Endpoint de gerenciamento/saúde do worker |
+| **Grafana (4 Dashboards)** | `http://localhost:3000` | UI LGTM (`admin` / `admin` ou acesso anônimo) |
+| **OTel Collector** | `localhost:4317` (gRPC) / `4318` (HTTP) | Recepção OTLP e scrape de exporters |
+| **Loki / Tempo / Mimir** | `localhost:3100` / `3200` / `9009` | Backends de logs, traces e métricas |
+| **PostgreSQL / Redis** | `localhost:5432` / `6379` | Persistência relacional e broker BullMQ |
 
 ---
 
-## 🚀 Início Rápido
+## Subindo a Stack Completa + Carga Real com `k6`
 
-### Pré-requisitos
-
-Certifique-se de ter instalado:
-
-- [Node.js](https://nodejs.org/) 22 ou superior
-- npm
-- [Docker](https://www.docker.com/get-started)
-- [Docker Compose](https://docs.docker.com/compose/)
-
-### Instalação
-
-1. **Clone o repositório**
+1. **Suba toda a infraestrutura, LGTM, migrações Prisma, API e Worker:**
 
    ```bash
-   git clone https://github.com/GabrielFeijo/hookroute.git
-   cd hookroute
+   docker compose up -d --build
    ```
 
-2. **Instale as dependências**
+2. **Execute o gerador de tráfego multi-cenário (`k6`):**
+   Exercita simultaneamente entregas saudáveis, destinos lentos, falhas `503`/`422`/timeout (acionando retentativas, abertura/recuperação do circuit breaker e DLQ), payloads duplicados por `eventId`, payloads inválidos (`400`), assinaturas HMAC inválidas (`401`) e replays operacionais (`SUPERSEDED`):
 
    ```bash
-   npm install
+   K6_DURATION=60s docker compose --profile demo run --rm k6
    ```
 
-3. **Configure as variáveis de ambiente**
+3. **Audite automaticamente 100% dos painéis dos 4 dashboards via API do Grafana:**
 
    ```bash
-   cp .env.example .env
+   python3 -B observability/grafana/tools/verify_dashboards.py
    ```
 
-4. **Suba PostgreSQL e Redis**
+4. **Explore os 4 Dashboards Provisionados no Grafana (`http://localhost:3000`):**
+   - **HookRoute · Command Center** (`/d/hookroute-overview/hookroute-command-center`): 12 KPIs de SLO, throughput/latência de ingestão, filas BullMQ, retentativas por tentativa, circuit breaker, DLQ, heatmap do worker, traces lentos/com erro e logs críticos.
+   - **HookRoute · Logs Explorer** (`/d/hookroute-logs/hookroute-logs-explorer`): Busca estruturada por `service`, `level`, `eventId`, `jobId`, `correlationId` e texto livre, resultados de entrega extraídos dos logs, top métodos emissores (`code_function`) e salto em 1 clique para o Tempo.
+   - **HookRoute · Traces & Service Map** (`/d/hookroute-traces/hookroute-traces-service-map`): Grafo de serviços distribuído (`user -> hookroute-api -> hookroute-worker -> webhook-destination / postgres`), métricas RED derivadas de spans e tabelas TraceQL.
+   - **HookRoute · Node.js V8 & Infrastructure** (`/d/hookroute-infra/hookroute-node-js-v8-infrastructure`): Heap V8, RSS/memória C++, Event Loop Lag (`mean` e `p99`), CPU & Event Loop Utilization, handles ativos do libuv, latência BullMQ/PostgreSQL, métricas do PostgreSQL, Redis e saúde interna do OTel Collector/Tempo/Mimir/Loki.
 
-   ```bash
-   docker compose up -d
-   ```
+### Testando Entrega HTTPS Real (ex.: `webhook.site`)
 
-5. **Gere o Prisma Client**
+```bash
+DOCKER_EGRESS_MODE=real \
+DOCKER_WEBHOOK_DESTINATION_BASE_URL=https://webhook.site/SEU-UUID \
+docker compose up -d worker
+```
 
-   ```bash
-   npx prisma generate
-   ```
-
-6. **Aplique as migrações**
-
-   ```bash
-   npx prisma migrate deploy
-   ```
-
-7. **Inicie API e worker em terminais separados**
-
-   ```bash
-   npm run start:dev:api
-   ```
-
-   ```bash
-   npm run start:dev:worker
-   ```
-
-8. **Acesse a documentação**
-
-   Abra [http://localhost:3000/docs](http://localhost:3000/docs) no navegador.
-
-> **Nota:** `npm run start:dev` também inicia a aplicação em modo watch, mas para operação local mais próxima de produção prefira API e worker separados.
+Cada requisição HTTP `POST` enviada ao destino externo inclui `Content-Type: application/json`, `User-Agent: HookRoute/0.1.0`, `Idempotency-Key`, `X-Correlation-ID` e `traceparent` W3C.
 
 ---
 
-## 📦 Estrutura do Projeto
+## Desenvolvimento Local (Sem Containers para App)
+
+```bash
+npm install
+cp .env.example .env
+docker compose up -d postgres redis
+npx prisma generate
+npx prisma migrate deploy
+npm run start:dev:api
+npm run start:dev:worker
+```
+
+---
+
+## Estrutura do Projeto
 
 ```text
 hookroute/
 ├── prisma/
-│   ├── schema.prisma              # Modelo WebhookEvent e configuração Prisma
-│   └── migrations/                # Histórico de migrações PostgreSQL
-│
+│   ├── schema.prisma                     # Modelo WebhookEvent (com correlationId e índices)
+│   └── migrations/                       # Migrações versionadas PostgreSQL
+├── observability/
+│   ├── otel-collector/config.yaml        # Pipelines OTLP -> Tempo, Mimir e Loki + scrape infra
+│   ├── loki/loki.yaml                    # Loki TSDB v13 com structured metadata OTLP
+│   ├── tempo/tempo.yaml                  # Tempo com metrics-generator (service-graphs + span-metrics)
+│   ├── mimir/mimir.yaml                  # Mimir single-binary com promoção de atributos OTel
+│   ├── grafana/
+│   │   ├── provisioning/                 # Datasources correlacionados (Mimir <-> Tempo <-> Loki)
+│   │   ├── dashboards/                   # 4 dashboards JSON provisionados
+│   │   └── tools/                        # Gerador declarativo e verificador automatizado de painéis
+│   └── k6/traffic.js                     # Carga realista em 7 cenários simultâneos
 ├── src/
 │   ├── common/
-│   │   ├── http/                  # Correlation ID middleware
-│   │   └── logger/                # Logger estruturado
-│   │
-│   ├── modules/
-│   │   ├── egress/                # Dispatch externo, simulação e circuit breaker
-│   │   ├── events/                # Auditoria, consultas, failures e replay
-│   │   ├── ingestion/             # Recepção, validação, HMAC e publicação na fila
-│   │   ├── observability/         # Health checks e métricas operacionais
-│   │   ├── prisma/                # PrismaService e conexão com PostgreSQL
-│   │   ├── queue/                 # BullMQ, fila principal, DLQ e métricas
-│   │   └── workers/               # Worker de processamento de webhooks
-│   │
-│   ├── api-main.ts                # Entrada dedicada da API
-│   ├── worker-main.ts             # Entrada dedicada do worker
-│   ├── bootstrap-http.ts          # Bootstrap HTTP, Swagger, CORS e pipes
-│   ├── api-app.module.ts          # Módulos da API
-│   ├── worker-app.module.ts       # Módulos do worker
-│   └── main.ts                    # Entrada agregada
-│
-├── docker-compose.yml             # PostgreSQL e Redis locais
-├── package.json
-├── nest-cli.json
-├── jest.config.js
-├── stryker.config.json
-├── biome.json
-└── README.md
+│   │   ├── context/request-context.ts    # Contexto assíncrono (AsyncLocalStorage)
+│   │   ├── http/                         # Correlation ID, HTTP metrics middleware e ApiExceptionFilter
+│   │   ├── logger/structured.logger.ts   # Logger JSON + OpenTelemetry Logs API
+│   │   └── security/                     # AdminApiKeyGuard endurecido
+│   ├── config/                           # Validação Zod + AppConfigService injetável global
+│   ├── domain/enums.ts                   # Enums tipados de domínio, filas e telemetria
+│   ├── observability/                    # Bootstrap do OpenTelemetry NodeSDK (traces, metrics, logs)
+│   └── modules/
+│       ├── egress/                       # EgressService, DestinationCircuitBreaker e EgressHttpClient
+│       ├── events/                       # EventAuditService, EventReplayService e EventsController
+│       ├── ingestion/                    # IngestionService, WebhookSignatureService (raw Buffer) e Guard
+│       ├── observability/                # Health/Metrics endpoints e PipelineGaugeCollector
+│       ├── prisma/                       # PrismaService com adapter-pg
+│       ├── queue/                        # QueueService (BullMQ main queue + DLQ)
+│       ├── telemetry/                    # HookRouteMetricsService, RuntimeMetricsCollector e shutdown OTel
+│       └── workers/                      # WebhookWorker, envelope W3C e WorkerHealthServer (:8081)
+├── Dockerfile.api                        # Multi-stage Alpine não-root (UID 10001) para API
+├── Dockerfile.worker                     # Multi-stage Alpine não-root (UID 10001) para Worker
+└── docker-compose.yml                    # Stack completa App + Postgres + Redis + Grafana LGTM + k6
 ```
 
 ---
 
-## 🧱 Arquitetura
-
-```text
-Client / Webhook Provider
-        |
-        v
-Ingestion API
-        |
-        | 202 Accepted
-        v
-Event Audit + PostgreSQL
-        |
-        v
-BullMQ / Redis
-        |
-        v
-Worker Process
-        |
-        v
-Egress Service + Circuit Breaker
-        |
-        v
-External Destination
-```
-
-### Módulos Principais
-
-| Módulo | Responsabilidade |
-| --- | --- |
-| `ingestion` | Recebe webhooks, valida payload mínimo, aplica HMAC opcional, deduplica por `eventId` e publica na fila. |
-| `queue` | Encapsula BullMQ, fila principal `webhook-events`, DLQ `webhook-events-dlq` e métricas. |
-| `workers` | Processa jobs, atualiza lifecycle, executa egress e move falhas finais para DLQ. |
-| `events` | Consulta eventos, lista falhas, persiste auditoria e reenfileira eventos salvos. |
-| `egress` | Entrega payloads em modo simulado ou real, com timeout e circuit breaker. |
-| `observability` | Expõe health checks e métricas operacionais. |
-| `prisma` | Conecta NestJS ao PostgreSQL usando Prisma Client gerado em `generated/prisma`. |
-
----
-
-## 🔧 Configuração de Ambiente
-
-A API e o worker carregam automaticamente o arquivo `.env` na raiz do projeto ao iniciar. Depois de alterar qualquer variável, reinicie os processos `start:dev:api` e `start:dev:worker`.
-
-```env
-PORT=3000
-NODE_ENV=development
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/hookroute?schema=public
-REDIS_URL=redis://localhost:6379
-WEBHOOK_SECRET=
-WEBHOOK_SIGNATURE_TOLERANCE_MS=300000
-ADMIN_API_KEY=change-this-local-admin-api-key-0001
-
-EGRESS_MODE=simulated
-WEBHOOK_DESTINATION_BASE_URL=https://example.com/webhooks
-EGRESS_TIMEOUT_MS=3000
-EGRESS_SIMULATED_LATENCY_MS=50
-EGRESS_CIRCUIT_FAILURE_THRESHOLD=3
-EGRESS_CIRCUIT_OPEN_MS=30000
-```
-
-| Variável | Descrição |
-| --- | --- |
-| `PORT` | Porta HTTP da API. |
-| `DATABASE_URL` | Conexão PostgreSQL usada pelo Prisma. |
-| `REDIS_URL` | Conexão Redis usada pelo BullMQ. |
-| `WEBHOOK_SECRET` | Segredo opcional para validar assinatura HMAC. |
-| `WEBHOOK_SIGNATURE_TOLERANCE_MS` | Janela de tolerância contra replay attack. |
-| `ADMIN_API_KEY` | Chave enviada em `x-admin-api-key` para acessar eventos, replay e métricas. |
-| `EGRESS_MODE` | Modo de entrega externa: `simulated` ou `real`. |
-| `WEBHOOK_DESTINATION_BASE_URL` | URL base do destino externo de webhooks. |
-| `EGRESS_TIMEOUT_MS` | Timeout da entrega externa. |
-| `EGRESS_SIMULATED_LATENCY_MS` | Latência padrão da entrega simulada. |
-| `EGRESS_CIRCUIT_FAILURE_THRESHOLD` | Falhas consecutivas até abrir o circuit breaker. |
-| `EGRESS_CIRCUIT_OPEN_MS` | Tempo em que o circuit breaker permanece aberto. |
-
----
-
-## 📝 Scripts Disponíveis
+## Qualidade e Testes
 
 ```bash
-# Desenvolvimento
-npm run start:dev           # Inicia a aplicação em watch mode
-npm run start:dev:api       # Inicia apenas a API em watch mode
-npm run start:dev:worker    # Inicia apenas o worker em watch mode
-
-# Produção local
-npm run build               # Gera Prisma Client, limpa dist e compila NestJS
-npm run start               # Executa dist/src/main
-npm run start:api           # Executa dist/src/api-main
-npm run start:worker        # Executa dist/src/worker-main
-
-# Prisma
-npm run prisma:generate     # Gera Prisma Client
-
-# Qualidade
-npm run check               # Executa Biome em modo verificação
-npm run check:fix           # Aplica correções seguras do Biome
-npm run format              # Formata o projeto com Biome
-npm run quality:check       # Biome + Jest em série + build
-npm run quality:fix         # Aplica correções do Biome
-
-# Testes
-npm test                    # Executa testes unitários
-npm run test:watch          # Executa Jest em modo watch
-npm run test:cov            # Executa testes com cobertura
-npm run test:mutation       # Executa Stryker completo
-npm run test:mutation:quick # Executa Stryker em alvo menor
+npm run check          # Verificação estática e formatação com Biome
+npm test -- --runInBand --coverage
+npm run build          # Geração Prisma Client + compilação NestJS
+npm run quality:check  # Gate completo: Biome + Jest + Build
 ```
-
----
-

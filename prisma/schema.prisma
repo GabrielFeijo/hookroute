@@ -8,16 +8,17 @@ datasource db {
 }
 
 model WebhookEvent {
-    id        String   @id @default(cuid())
-    eventType String   @default("unknown")
-    provider  String
-    jobId     String?
-    idempotencyKey String? @unique
-    payload   Json
-    status    String   @default("received")
-    lastError String?
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+    id             String   @id @default(cuid())
+    eventType      String   @default("unknown")
+    provider       String
+    jobId          String?
+    idempotencyKey String?  @unique
+    correlationId  String?
+    payload        Json
+    status         String   @default("received")
+    lastError      String?
+    createdAt      DateTime @default(now())
+    updatedAt      DateTime @updatedAt
 
     @@index([status])
     @@index([eventType])

@@ -1,19 +1,30 @@
+import type { ExecutionContext } from '@nestjs/common';
+import type { StructuredLogger } from '../../../common/logger/structured.logger';
+import { SignatureRejectionReason } from '../../../domain/enums';
+import type { HookRouteMetricsService } from '../../telemetry/hookroute-metrics.service';
 import { WebhookSignatureGuard } from './webhook-signature.guard';
+import type { WebhookSignatureService } from './webhook-signature.service';
 
 describe('WebhookSignatureGuard', () => {
-    function createContext(request: unknown) {
+    function createContext(request: unknown): ExecutionContext {
         return {
             switchToHttp: () => ({
                 getRequest: () => request,
             }),
-        } as any;
+        } as unknown as ExecutionContext;
     }
 
-    it('allows requests with valid signatures', () => {
+    it('allows requests when rejectionReason returns null', () => {
         const signatureService = {
-            verify: jest.fn().mockReturnValue(true),
+            rejectionReason: jest.fn().mockReturnValue(null),
         };
-        const guard = new WebhookSignatureGuard(signatureService as any);
+        const metrics = { signatureRejected: jest.fn() };
+        const logger = { warn: jest.fn() };
+        const guard = new WebhookSignatureGuard(
+            signatureService as unknown as WebhookSignatureService,
+            metrics as unknown as HookRouteMetricsService,
+            logger as unknown as StructuredLogger,
+        );
         const rawBody = Buffer.from('{}');
         const request = {
             rawBody,
@@ -24,14 +35,22 @@ describe('WebhookSignatureGuard', () => {
         };
 
         expect(guard.canActivate(createContext(request))).toBe(true);
-        expect(signatureService.verify).toHaveBeenCalledWith(rawBody, '123', 'sha256=abc');
+        expect(signatureService.rejectionReason).toHaveBeenCalledWith(rawBody, '123', 'sha256=abc');
+        expect(metrics.signatureRejected).not.toHaveBeenCalled();
+        expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it('uses the first header value when duplicate headers are present', () => {
+    it('rejects duplicate signature headers as undefined and records rejection metric and warning', () => {
         const signatureService = {
-            verify: jest.fn().mockReturnValue(true),
+            rejectionReason: jest.fn().mockReturnValue(SignatureRejectionReason.MISSING_HEADERS),
         };
-        const guard = new WebhookSignatureGuard(signatureService as any);
+        const metrics = { signatureRejected: jest.fn() };
+        const logger = { warn: jest.fn() };
+        const guard = new WebhookSignatureGuard(
+            signatureService as unknown as WebhookSignatureService,
+            metrics as unknown as HookRouteMetricsService,
+            logger as unknown as StructuredLogger,
+        );
         const request = {
             headers: {
                 'x-webhook-timestamp': ['123', '456'],
@@ -39,16 +58,20 @@ describe('WebhookSignatureGuard', () => {
             },
         };
 
-        guard.canActivate(createContext(request));
-
-        expect(signatureService.verify).toHaveBeenCalledWith(undefined, '123', 'sha256=abc');
+        expect(() => guard.canActivate(createContext(request))).toThrow('Invalid webhook signature.');
+        expect(signatureService.rejectionReason).toHaveBeenCalledWith(undefined, undefined, undefined);
+        expect(metrics.signatureRejected).toHaveBeenCalledWith(SignatureRejectionReason.MISSING_HEADERS);
+        expect(logger.warn).toHaveBeenCalledWith('Webhook signature verification failed', {
+            code_function: 'WebhookSignatureGuard.canActivate',
+            reason: SignatureRejectionReason.MISSING_HEADERS,
+        });
     });
 
-    it('rejects invalid signatures', () => {
+    it('throws UnauthorizedException cleanly even without optional metrics or logger', () => {
         const signatureService = {
-            verify: jest.fn().mockReturnValue(false),
+            rejectionReason: jest.fn().mockReturnValue(SignatureRejectionReason.SIGNATURE_MISMATCH),
         };
-        const guard = new WebhookSignatureGuard(signatureService as any);
+        const guard = new WebhookSignatureGuard(signatureService as unknown as WebhookSignatureService);
 
         expect(() => guard.canActivate(createContext({ headers: {} }))).toThrow('Invalid webhook signature.');
     });

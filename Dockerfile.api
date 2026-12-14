@@ -1,0 +1,24 @@
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm pkg delete scripts.prepare && npm ci
+COPY prisma ./prisma
+COPY prisma.config.ts tsconfig.json tsconfig.build.json nest-cli.json ./
+COPY src ./src
+ENV DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hookroute?schema=public"
+RUN npm run build
+
+FROM build AS prod-deps
+RUN npm prune --omit=dev
+
+FROM node:22-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+RUN addgroup -g 10001 -S hookroute && adduser -S -D -H -u 10001 -G hookroute hookroute
+COPY --from=prod-deps --chown=hookroute:hookroute /app/node_modules ./node_modules
+COPY --from=build --chown=hookroute:hookroute /app/dist ./dist
+COPY --from=build --chown=hookroute:hookroute /app/package.json ./package.json
+USER hookroute
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --retries=6 CMD wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1
+CMD ["node", "dist/src/api-main.js"]

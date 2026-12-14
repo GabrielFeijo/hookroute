@@ -1,6 +1,20 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { context as otelContext, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import { getLogContext } from '../../common/context/request-context';
+import { StructuredLogger } from '../../common/logger/structured.logger';
+import { AppConfigService } from '../../config/app-config.service';
+import { CircuitState, EgressMode, EgressOutcome } from '../../domain/enums';
+import { HookRouteMetricsService } from '../telemetry/hookroute-metrics.service';
+import {
+    type CircuitBreakerSnapshot,
+    type CircuitOpenError,
+    DestinationCircuitBreaker,
+} from './destination-circuit-breaker';
+import { EgressHttpClient, type OutboundDispatchHeaders } from './egress-http.client';
 
-export type CircuitBreakerState = 'closed' | 'open' | 'half_open';
+export type { CircuitBreakerSnapshot } from './destination-circuit-breaker';
+
+export type CircuitBreakerState = CircuitState;
 
 export type EgressDispatchResult = {
     dispatched: true;
@@ -8,7 +22,7 @@ export type EgressDispatchResult = {
     statusCode: number;
     durationMs: number;
     attemptedAt: string;
-    circuitState: CircuitBreakerState;
+    circuitState: CircuitState;
 };
 
 export type EgressSimulationOptions = {
@@ -16,110 +30,159 @@ export type EgressSimulationOptions = {
     delayMs?: number;
 };
 
-export type CircuitBreakerSnapshot = {
-    state: CircuitBreakerState;
-    consecutiveFailures: number;
-    openedUntil: string | null;
-};
-
-type CircuitBreakerRecord = {
-    state: CircuitBreakerState;
-    consecutiveFailures: number;
-    openedUntil: number;
-};
-
 @Injectable()
 export class EgressService {
-    private readonly logger = new Logger(EgressService.name);
-    private readonly defaultTimeoutMs = Number(process.env.EGRESS_TIMEOUT_MS ?? 3000);
-    private readonly defaultLatencyMs = Number(process.env.EGRESS_SIMULATED_LATENCY_MS ?? 50);
-    private readonly circuitFailureThreshold = Number(process.env.EGRESS_CIRCUIT_FAILURE_THRESHOLD ?? 3);
-    private readonly circuitOpenMs = Number(process.env.EGRESS_CIRCUIT_OPEN_MS ?? 30000);
-    private readonly realMode = process.env.EGRESS_MODE === 'real';
-    private readonly circuits = new Map<string, CircuitBreakerRecord>();
+    private readonly config: AppConfigService;
+    private readonly circuitBreaker: DestinationCircuitBreaker;
+    private readonly httpClient: EgressHttpClient;
+
+    constructor(
+        @Optional() config?: AppConfigService,
+        @Optional() private readonly metrics?: HookRouteMetricsService,
+        @Optional() private readonly logger?: StructuredLogger,
+    ) {
+        this.config = config ?? new AppConfigService();
+        this.httpClient = new EgressHttpClient(this.config.egressTimeoutMs);
+        this.circuitBreaker = new DestinationCircuitBreaker(
+            this.config.egressCircuitFailureThreshold,
+            this.config.egressCircuitOpenMs,
+            {
+                onStateObserved: (destination, state) => {
+                    this.metrics?.recordCircuitState(destination, state);
+                },
+                onTransition: (destination, from, to) => {
+                    this.metrics?.recordCircuitTransition(destination, from, to);
+                    this.logger?.warn(`Circuit breaker transitioned from ${from} to ${to}`, {
+                        code_function: 'EgressService.onCircuitTransition',
+                        destination,
+                        from,
+                        to,
+                    });
+                },
+            },
+        );
+    }
 
     async dispatch(destination: string, payload: unknown): Promise<EgressDispatchResult> {
         const startedAt = Date.now();
         const attemptedAt = new Date().toISOString();
-        const circuit = this.getCircuit(destination);
-        const circuitState = this.resolveCircuitState(destination, circuit);
+        const tracer = trace.getTracer('hookroute');
 
-        if (circuitState === 'open') {
-            throw new Error(`Circuit breaker is open for ${destination}`);
-        }
+        return tracer.startActiveSpan(
+            'egress dispatch',
+            {
+                kind: SpanKind.CLIENT,
+                attributes: {
+                    'peer.service': 'webhook-destination',
+                    'url.full': destination,
+                    'http.request.method': 'POST',
+                    'hookroute.egress.mode': this.config.egressMode,
+                },
+            },
+            async (span) => {
+                let circuitState: CircuitState;
+                try {
+                    circuitState = this.circuitBreaker.assertPermitted(destination);
+                } catch (error) {
+                    const durationMs = Date.now() - startedAt;
+                    this.metrics?.recordEgress(EgressOutcome.CIRCUIT_OPEN, undefined, durationMs);
+                    const circuitError = error as CircuitOpenError;
+                    span.recordException(circuitError);
+                    span.setStatus({ code: SpanStatusCode.ERROR, message: circuitError.message });
+                    this.logger?.warn('Egress dispatch short-circuited by open circuit breaker', {
+                        code_function: 'EgressService.dispatch',
+                        destination,
+                        outcome: EgressOutcome.CIRCUIT_OPEN,
+                    });
+                    span.end();
+                    throw error;
+                }
 
-        const simulation = this.getSimulationOptions(payload);
+                this.logger?.debug('Dispatching webhook payload to destination', {
+                    code_function: 'EgressService.dispatch',
+                    destination,
+                    mode: this.config.egressMode,
+                });
 
-        this.logger.log(`Dispatching payload to ${destination}`);
+                let observedStatusCode: number | undefined;
+                try {
+                    observedStatusCode = await this.executeTransport(destination, payload);
+                    span.setAttribute('http.response.status_code', observedStatusCode);
+                    this.assertSuccessfulStatus(observedStatusCode);
+                    this.circuitBreaker.recordSuccess(destination);
 
-        try {
-            const statusCode = await this.dispatchPayload(destination, payload, simulation);
-            this.assertSuccessfulStatus(statusCode);
-            this.recordSuccess(destination);
+                    const durationMs = Date.now() - startedAt;
+                    this.metrics?.recordEgress(EgressOutcome.SUCCESS, observedStatusCode, durationMs);
 
-            return {
-                dispatched: true,
-                destination,
-                statusCode,
-                durationMs: Date.now() - startedAt,
-                attemptedAt,
-                circuitState,
-            };
-        } catch (error) {
-            this.recordFailure(destination);
-            throw error;
-        }
+                    return {
+                        dispatched: true as const,
+                        destination,
+                        statusCode: observedStatusCode,
+                        durationMs,
+                        attemptedAt,
+                        circuitState,
+                    };
+                } catch (error) {
+                    this.circuitBreaker.recordFailure(destination);
+                    const durationMs = Date.now() - startedAt;
+                    this.metrics?.recordEgress(EgressOutcome.FAILURE, observedStatusCode, durationMs);
+
+                    if (error instanceof Error) {
+                        span.recordException(error);
+                        span.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
+                    } else {
+                        span.setStatus({ code: SpanStatusCode.ERROR });
+                    }
+                    throw error;
+                } finally {
+                    span.end();
+                }
+            },
+        );
     }
 
     getCircuitSnapshot(destination: string): CircuitBreakerSnapshot {
-        const circuit = this.getCircuit(destination);
-        const state = this.resolveCircuitState(destination, circuit);
-
-        return {
-            state,
-            consecutiveFailures: circuit.consecutiveFailures,
-            openedUntil: circuit.openedUntil > Date.now() ? new Date(circuit.openedUntil).toISOString() : null,
-        };
+        return this.circuitBreaker.getSnapshot(destination);
     }
 
-    private async dispatchPayload(destination: string, payload: unknown, simulation: EgressSimulationOptions) {
-        if (this.realMode) {
-            return this.dispatchHttp(destination, payload);
+    private async executeTransport(destination: string, payload: unknown): Promise<number> {
+        if (this.config.egressMode === EgressMode.REAL) {
+            return this.httpClient.postJson(destination, payload, this.buildOutboundHeaders(payload));
         }
 
+        const simulation = this.config.allowPayloadSimulation ? this.extractSimulationOptions(payload) : {};
         const statusCode = simulation.statusCode ?? 200;
-        const delayMs = simulation.delayMs ?? this.defaultLatencyMs;
-        await this.waitForDispatch(delayMs, this.defaultTimeoutMs);
+        const delayMs = simulation.delayMs ?? this.config.egressSimulatedLatencyMs;
+        await this.waitForSimulatedDispatch(delayMs, this.config.egressTimeoutMs);
 
         return statusCode;
     }
 
-    private async dispatchHttp(destination: string, payload: unknown) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.defaultTimeoutMs);
+    private buildOutboundHeaders(payload: unknown): OutboundDispatchHeaders {
+        const carrier: Record<string, string> = {};
+        propagation.inject(otelContext.active(), carrier);
 
-        try {
-            const response = await fetch(destination, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    'User-Agent': 'HookRoute/0.1.0',
-                },
-                body: JSON.stringify(payload),
-                signal: controller.signal,
-            });
+        const record =
+            payload && typeof payload === 'object' && !Array.isArray(payload)
+                ? (payload as Record<string, unknown>)
+                : {};
+        const idempotencyKey =
+            typeof record.idempotencyKey === 'string' && record.idempotencyKey.length > 0
+                ? record.idempotencyKey
+                : typeof record.auditEventId === 'string' && record.auditEventId.length > 0
+                  ? record.auditEventId
+                  : undefined;
+        const correlationId =
+            getLogContext().correlationId ??
+            (typeof record.correlationId === 'string' && record.correlationId.length > 0
+                ? record.correlationId
+                : undefined);
 
-            return response.status;
-        } catch (error) {
-            if (error instanceof Error && error.name === 'AbortError') {
-                throw new Error(`Egress dispatch timed out after ${this.defaultTimeoutMs}ms`);
-            }
-
-            throw error;
-        } finally {
-            clearTimeout(timeout);
-        }
+        return {
+            idempotencyKey,
+            correlationId,
+            traceparent: carrier.traceparent,
+        };
     }
 
     private assertSuccessfulStatus(statusCode: number) {
@@ -132,50 +195,7 @@ export class EgressService {
         }
     }
 
-    private getCircuit(destination: string) {
-        const circuit = this.circuits.get(destination);
-        if (circuit) {
-            return circuit;
-        }
-
-        const nextCircuit: CircuitBreakerRecord = {
-            state: 'closed',
-            consecutiveFailures: 0,
-            openedUntil: 0,
-        };
-        this.circuits.set(destination, nextCircuit);
-
-        return nextCircuit;
-    }
-
-    private resolveCircuitState(destination: string, circuit: CircuitBreakerRecord) {
-        if (circuit.state === 'open' && circuit.openedUntil <= Date.now()) {
-            circuit.state = 'half_open';
-            this.logger.warn(`Circuit breaker moved to half_open for ${destination}`);
-        }
-
-        return circuit.state;
-    }
-
-    private recordSuccess(destination: string) {
-        const circuit = this.getCircuit(destination);
-        circuit.state = 'closed';
-        circuit.consecutiveFailures = 0;
-        circuit.openedUntil = 0;
-    }
-
-    private recordFailure(destination: string) {
-        const circuit = this.getCircuit(destination);
-        circuit.consecutiveFailures += 1;
-
-        if (circuit.consecutiveFailures >= this.circuitFailureThreshold) {
-            circuit.state = 'open';
-            circuit.openedUntil = Date.now() + this.circuitOpenMs;
-            this.logger.warn(`Circuit breaker opened for ${destination}`);
-        }
-    }
-
-    private async waitForDispatch(delayMs: number, timeoutMs: number) {
+    private async waitForSimulatedDispatch(delayMs: number, timeoutMs: number) {
         if (delayMs > timeoutMs) {
             await this.sleep(timeoutMs);
             throw new Error(`Egress dispatch timed out after ${timeoutMs}ms`);
@@ -188,7 +208,7 @@ export class EgressService {
         return new Promise((resolve) => setTimeout(resolve, delayMs));
     }
 
-    private getSimulationOptions(payload: unknown): EgressSimulationOptions {
+    private extractSimulationOptions(payload: unknown): EgressSimulationOptions {
         const simulation = (
             payload as { data?: { simulate?: { statusCode?: unknown; delayMs?: unknown } | null } } | null
         )?.data?.simulate;

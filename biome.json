@@ -12,7 +12,6 @@
             "!generated",
             "!coverage",
             "!reports",
-            "!.stryker-tmp",
             "!node_modules",
             "!package-lock.json",
             "!tsconfig.build.tsbuildinfo"

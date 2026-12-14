@@ -1,20 +1,59 @@
+import { EgressMode } from '../domain/enums';
 import { validateEnvironment } from './environment';
 
 describe('environment configuration', () => {
-    it('applies safe local defaults and coerces numeric values', () => {
+    it('applies safe local defaults and coerces numeric and boolean values', () => {
         expect(validateEnvironment({ PORT: '4000', EGRESS_TIMEOUT_MS: '5000' })).toEqual({
             NODE_ENV: 'development',
             PORT: 4000,
+            WORKER_MANAGEMENT_PORT: 8081,
             DATABASE_URL: 'postgresql://postgres:postgres@localhost:5432/hookroute?schema=public',
             REDIS_URL: 'redis://localhost:6379',
             WEBHOOK_SIGNATURE_TOLERANCE_MS: 300_000,
-            EGRESS_MODE: 'simulated',
+            EGRESS_MODE: EgressMode.SIMULATED,
             WEBHOOK_DESTINATION_BASE_URL: 'https://example.com/webhooks',
             EGRESS_TIMEOUT_MS: 5000,
             EGRESS_SIMULATED_LATENCY_MS: 50,
             EGRESS_CIRCUIT_FAILURE_THRESHOLD: 3,
             EGRESS_CIRCUIT_OPEN_MS: 30_000,
+            EGRESS_ALLOW_PAYLOAD_SIMULATION: true,
+            OTEL_ENABLED: true,
+            OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318',
+            OTEL_METRICS_EXPORT_INTERVAL_MS: 10_000,
+            HOOKROUTE_ENVIRONMENT: 'local',
         });
+    });
+
+    it('defaults PORT to 8080 and disables payload simulation in production and OTel in test', () => {
+        const prod = validateEnvironment({
+            NODE_ENV: 'production',
+            WEBHOOK_SECRET: 'webhook-secret-with-at-least-32-characters',
+            ADMIN_API_KEY: 'admin-api-key-with-at-least-32-characters',
+        });
+        expect(prod.PORT).toBe(8080);
+        expect(prod.EGRESS_ALLOW_PAYLOAD_SIMULATION).toBe(false);
+        expect(prod.OTEL_ENABLED).toBe(true);
+
+        const testEnv = validateEnvironment({ NODE_ENV: 'test' });
+        expect(testEnv.OTEL_ENABLED).toBe(false);
+        expect(testEnv.EGRESS_ALLOW_PAYLOAD_SIMULATION).toBe(true);
+    });
+
+    it('parses explicit boolean strings and native booleans', () => {
+        expect(
+            validateEnvironment({
+                EGRESS_ALLOW_PAYLOAD_SIMULATION: 'false',
+                OTEL_ENABLED: 'true',
+            }),
+        ).toEqual(expect.objectContaining({ EGRESS_ALLOW_PAYLOAD_SIMULATION: false, OTEL_ENABLED: true }));
+
+        expect(
+            validateEnvironment({
+                NODE_ENV: 'test',
+                EGRESS_ALLOW_PAYLOAD_SIMULATION: true,
+                OTEL_ENABLED: false,
+            }),
+        ).toEqual(expect.objectContaining({ EGRESS_ALLOW_PAYLOAD_SIMULATION: true, OTEL_ENABLED: false }));
     });
 
     it('requires strong webhook and administrative secrets in production', () => {
@@ -29,9 +68,21 @@ describe('environment configuration', () => {
         ).not.toThrow();
     });
 
-    it('normalizes empty optional secrets outside production', () => {
-        expect(validateEnvironment({ WEBHOOK_SECRET: '   ', ADMIN_API_KEY: '' })).toEqual(
-            expect.objectContaining({ WEBHOOK_SECRET: undefined, ADMIN_API_KEY: undefined }),
+    it('normalizes empty optional secrets and booleans outside production', () => {
+        expect(
+            validateEnvironment({
+                WEBHOOK_SECRET: '   ',
+                ADMIN_API_KEY: '',
+                OTEL_ENABLED: '',
+                EGRESS_ALLOW_PAYLOAD_SIMULATION: null,
+            }),
+        ).toEqual(
+            expect.objectContaining({
+                WEBHOOK_SECRET: undefined,
+                ADMIN_API_KEY: undefined,
+                OTEL_ENABLED: true,
+                EGRESS_ALLOW_PAYLOAD_SIMULATION: true,
+            }),
         );
     });
 
@@ -40,30 +91,34 @@ describe('environment configuration', () => {
             validateEnvironment({
                 NODE_ENV: 'test',
                 PORT: 65_535,
+                WORKER_MANAGEMENT_PORT: 65_535,
                 WEBHOOK_SIGNATURE_TOLERANCE_MS: 86_400_000,
                 EGRESS_TIMEOUT_MS: 120_000,
                 EGRESS_SIMULATED_LATENCY_MS: 0,
                 EGRESS_CIRCUIT_FAILURE_THRESHOLD: 100,
                 EGRESS_CIRCUIT_OPEN_MS: 3_600_000,
+                OTEL_METRICS_EXPORT_INTERVAL_MS: 300_000,
                 customSetting: 'preserved',
             }),
         ).toEqual(
             expect.objectContaining({
                 NODE_ENV: 'test',
                 PORT: 65_535,
+                WORKER_MANAGEMENT_PORT: 65_535,
                 WEBHOOK_SIGNATURE_TOLERANCE_MS: 86_400_000,
                 EGRESS_TIMEOUT_MS: 120_000,
                 EGRESS_SIMULATED_LATENCY_MS: 0,
                 EGRESS_CIRCUIT_FAILURE_THRESHOLD: 100,
                 EGRESS_CIRCUIT_OPEN_MS: 3_600_000,
+                OTEL_METRICS_EXPORT_INTERVAL_MS: 300_000,
                 customSetting: 'preserved',
             }),
         );
     });
 
     it('accepts both documented egress modes explicitly', () => {
-        expect(validateEnvironment({ EGRESS_MODE: 'simulated' }).EGRESS_MODE).toBe('simulated');
-        expect(validateEnvironment({ EGRESS_MODE: 'real' }).EGRESS_MODE).toBe('real');
+        expect(validateEnvironment({ EGRESS_MODE: 'simulated' }).EGRESS_MODE).toBe(EgressMode.SIMULATED);
+        expect(validateEnvironment({ EGRESS_MODE: 'real' }).EGRESS_MODE).toBe(EgressMode.REAL);
     });
 
     it.each(['development', 'test', 'production'] as const)('accepts the documented %s environment', (NODE_ENV) => {
@@ -99,8 +154,14 @@ describe('environment configuration', () => {
 
     it.each([
         { PORT: 'invalid' },
+        { WORKER_MANAGEMENT_PORT: 0 },
         { REDIS_URL: 'not-a-url' },
+        { OTEL_EXPORTER_OTLP_ENDPOINT: 'not-a-url' },
         { EGRESS_MODE: 'unsafe' },
+        { EGRESS_ALLOW_PAYLOAD_SIMULATION: 'maybe' },
+        { OTEL_ENABLED: 'invalid' },
+        { HOOKROUTE_ENVIRONMENT: '   ' },
+        { OTEL_METRICS_EXPORT_INTERVAL_MS: 999 },
         { WEBHOOK_SIGNATURE_TOLERANCE_MS: '0' },
         { EGRESS_CIRCUIT_FAILURE_THRESHOLD: '-1' },
         { PORT: 0 },

@@ -1,4 +1,7 @@
+import { WebhookEventStatus } from '../../domain/enums';
 import { ListEventsQueryDto } from './dto/list-events-query.dto';
+import type { EventAuditService } from './event-audit.service';
+import type { EventReplayService } from './event-replay.service';
 import { EventsController } from './events.controller';
 
 describe('EventsController', () => {
@@ -13,10 +16,15 @@ describe('EventsController', () => {
             listEvents: jest.fn().mockResolvedValue({ total: 0, limit: 25, offset: 0, items: [] }),
         };
         const eventReplayService = { replay: jest.fn() };
-        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
+        const controller = new EventsController(
+            eventAuditService as unknown as EventAuditService,
+            eventReplayService as unknown as EventReplayService,
+        );
 
-        await expect(controller.list({ status: 'delivered' })).resolves.toEqual(expect.objectContaining({ total: 0 }));
-        expect(eventAuditService.listEvents).toHaveBeenCalledWith({ status: 'delivered' });
+        await expect(controller.list({ status: WebhookEventStatus.DELIVERED })).resolves.toEqual(
+            expect.objectContaining({ total: 0 }),
+        );
+        expect(eventAuditService.listEvents).toHaveBeenCalledWith({ status: WebhookEventStatus.DELIVERED });
     });
 
     it('lists failure events with failureOnly enabled', async () => {
@@ -24,9 +32,12 @@ describe('EventsController', () => {
             listEvents: jest.fn().mockResolvedValue({ total: 1, limit: 25, offset: 0, items: [] }),
         };
         const eventReplayService = { replay: jest.fn() };
-        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
+        const controller = new EventsController(
+            eventAuditService as unknown as EventAuditService,
+            eventReplayService as unknown as EventReplayService,
+        );
 
-        await controller.listFailures({ status: 'delivered', limit: 10 });
+        await controller.listFailures({ status: WebhookEventStatus.DELIVERED, limit: 10 });
 
         expect(eventAuditService.listEvents).toHaveBeenCalledWith({
             status: undefined,
@@ -39,7 +50,10 @@ describe('EventsController', () => {
         const eventAuditService = { getEventById: jest.fn() };
         const replayResult = { replayed: true, eventId: 'event-1' };
         const eventReplayService = { replay: jest.fn().mockResolvedValue(replayResult) };
-        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
+        const controller = new EventsController(
+            eventAuditService as unknown as EventAuditService,
+            eventReplayService as unknown as EventReplayService,
+        );
 
         await expect(controller.replay('event-1')).resolves.toBe(replayResult);
         expect(eventReplayService.replay).toHaveBeenCalledWith('event-1');
@@ -52,7 +66,10 @@ describe('EventsController', () => {
             getEventById: jest.fn().mockResolvedValue(event),
         };
         const eventReplayService = { replay: jest.fn() };
-        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
+        const controller = new EventsController(
+            eventAuditService as unknown as EventAuditService,
+            eventReplayService as unknown as EventReplayService,
+        );
 
         await expect(controller.getById('event-1')).resolves.toBe(event);
     });
@@ -62,7 +79,10 @@ describe('EventsController', () => {
             getEventById: jest.fn().mockResolvedValue(null),
         };
         const eventReplayService = { replay: jest.fn() };
-        const controller = new EventsController(eventAuditService as any, eventReplayService as any);
+        const controller = new EventsController(
+            eventAuditService as unknown as EventAuditService,
+            eventReplayService as unknown as EventReplayService,
+        );
 
         await expect(controller.getById('missing')).rejects.toThrow('Event not found.');
     });

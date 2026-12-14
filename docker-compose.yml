@@ -1,36 +1,217 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: hookroute-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: hookroute
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - '5432:5432'
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d hookroute']
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hookroute"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: hookroute-redis
-    command: ['redis-server', '--appendonly', 'yes']
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - '6379:6379'
+      - "${REDIS_HOST_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 10s
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  loki:
+    image: grafana/loki:3.6.23
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    ports:
+      - "${LOKI_HOST_PORT:-3100}:3100"
+    volumes:
+      - ./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki_data:/loki
+
+  tempo:
+    image: grafana/tempo:2.10.11
+    restart: unless-stopped
+    user: "0:0"
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    ports:
+      - "${TEMPO_HOST_PORT:-3200}:3200"
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo_data:/var/tempo
+    depends_on:
+      - mimir
+
+  mimir:
+    image: grafana/mimir:2.17.12
+    restart: unless-stopped
+    command: ["-config.file=/etc/mimir/mimir.yaml"]
+    ports:
+      - "${MIMIR_HOST_PORT:-9009}:9009"
+    volumes:
+      - ./observability/mimir/mimir.yaml:/etc/mimir/mimir.yaml:ro
+      - mimir_data:/data
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/hookroute?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.99.0-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    ports:
+      - "${OTLP_GRPC_HOST_PORT:-4317}:4317"
+      - "${OTLP_HTTP_HOST_PORT:-4318}:4318"
+    volumes:
+      - ./observability/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      - loki
+      - tempo
+      - mimir
+
+  grafana:
+    image: grafana/grafana:13.3.3-slim
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_HOST_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/hookroute-overview.json
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor tempoSearch
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - loki
+      - tempo
+      - mimir
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: build
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/hookroute?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    ports:
+      - "${API_HOST_PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/hookroute?schema=public
+      REDIS_URL: redis://redis:6379
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-this-local-admin-api-key-0001}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-change-this-local-webhook-secret-0001}
+      WEBHOOK_SIGNATURE_TOLERANCE_MS: ${WEBHOOK_SIGNATURE_TOLERANCE_MS:-300000}
+      OTEL_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_METRICS_EXPORT_INTERVAL_MS: "5000"
+      HOOKROUTE_ENVIRONMENT: ${HOOKROUTE_ENVIRONMENT:-docker}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    ports:
+      - "${WORKER_HOST_PORT:-8081}:8081"
+    environment:
+      NODE_ENV: production
+      WORKER_MANAGEMENT_PORT: 8081
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/hookroute?schema=public
+      REDIS_URL: redis://redis:6379
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-this-local-admin-api-key-0001}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-change-this-local-webhook-secret-0001}
+      EGRESS_MODE: ${DOCKER_EGRESS_MODE:-simulated}
+      EGRESS_ALLOW_PAYLOAD_SIMULATION: ${DOCKER_EGRESS_ALLOW_PAYLOAD_SIMULATION:-true}
+      WEBHOOK_DESTINATION_BASE_URL: ${DOCKER_WEBHOOK_DESTINATION_BASE_URL:-https://example.com/webhooks}
+      EGRESS_TIMEOUT_MS: ${EGRESS_TIMEOUT_MS:-3000}
+      EGRESS_SIMULATED_LATENCY_MS: ${EGRESS_SIMULATED_LATENCY_MS:-50}
+      EGRESS_CIRCUIT_FAILURE_THRESHOLD: ${EGRESS_CIRCUIT_FAILURE_THRESHOLD:-3}
+      EGRESS_CIRCUIT_OPEN_MS: ${EGRESS_CIRCUIT_OPEN_MS:-15000}
+      OTEL_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_METRICS_EXPORT_INTERVAL_MS: "5000"
+      HOOKROUTE_ENVIRONMENT: ${HOOKROUTE_ENVIRONMENT:-docker}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  k6:
+    image: grafana/k6:1.8.3
+    profiles: ["demo"]
+    command: ["run", "/scripts/traffic.js"]
+    environment:
+      BASE_URL: http://api:8080
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-this-local-admin-api-key-0001}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-change-this-local-webhook-secret-0001}
+      DURATION: ${K6_DURATION:-3m}
+    volumes:
+      - ./observability/k6:/scripts:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
 
 volumes:
   postgres_data:
   redis_data:
+  loki_data:
+  tempo_data:
+  mimir_data:
+  grafana_data:

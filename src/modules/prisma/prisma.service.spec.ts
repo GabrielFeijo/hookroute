@@ -15,6 +15,7 @@ jest.mock('../../../generated/prisma', () => ({
     PrismaClient: mockPrismaClient,
 }));
 
+import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from './prisma.service';
 
 describe('PrismaService', () => {
@@ -26,27 +27,28 @@ describe('PrismaService', () => {
         mockDisconnect.mockResolvedValue(undefined);
     });
 
-    it('configures Prisma with the default database URL', () => {
+    it('configures Prisma with default AppConfigService database URL', () => {
         const service = new PrismaService() as PrismaService & { options: unknown };
+        const defaultUrl = 'postgresql://postgres:postgres@localhost:5432/hookroute?schema=public';
 
         expect(mockPrismaPg).toHaveBeenCalledWith({
-            connectionString: 'postgresql://postgres:postgres@localhost:5432/hookroute',
+            connectionString: defaultUrl,
         });
         expect(mockPrismaClient).toHaveBeenCalledWith({
             adapter: {
-                adapterOptions: { connectionString: 'postgresql://postgres:postgres@localhost:5432/hookroute' },
+                adapterOptions: { connectionString: defaultUrl },
             },
         });
         expect(service.options).toEqual({
             adapter: {
-                adapterOptions: { connectionString: 'postgresql://postgres:postgres@localhost:5432/hookroute' },
+                adapterOptions: { connectionString: defaultUrl },
             },
         });
     });
 
-    it('uses DATABASE_URL and connects during module lifecycle', async () => {
-        process.env.DATABASE_URL = 'postgresql://user:pass@db:5432/hookroute';
-        const service = new PrismaService();
+    it('uses injected AppConfigService database URL and connects during module lifecycle', async () => {
+        const config = new AppConfigService({ DATABASE_URL: 'postgresql://user:pass@db:5432/hookroute' });
+        const service = new PrismaService(config);
 
         await service.onModuleInit();
         await service.onModuleDestroy();
@@ -54,7 +56,7 @@ describe('PrismaService', () => {
         expect(mockPrismaPg).toHaveBeenCalledWith({
             connectionString: 'postgresql://user:pass@db:5432/hookroute',
         });
-        expect(mockConnect).toHaveBeenCalled();
-        expect(mockDisconnect).toHaveBeenCalled();
+        expect(mockConnect).toHaveBeenCalledTimes(1);
+        expect(mockDisconnect).toHaveBeenCalledTimes(1);
     });
 });

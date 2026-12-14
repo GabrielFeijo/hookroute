@@ -1,0 +1,17 @@
+node_modules
+dist
+coverage
+reports
+.playwright-mcp
+.git
+.github
+.vscode
+.agents
+.codex
+.env
+.env.*
+!.env.example
+observability
+docs
+*.md
+src/**/*.spec.ts

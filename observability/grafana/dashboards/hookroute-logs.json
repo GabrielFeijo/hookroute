@@ -1,0 +1,822 @@
+{
+    "uid": "hookroute-logs",
+    "title": "HookRoute \u00b7 Logs Explorer",
+    "description": "Structured OTLP logs from NestJS API and Worker. Filter by level, event, job, correlation id, or free text.",
+    "tags": ["hookroute", "nestjs", "logs", "loki"],
+    "schemaVersion": 41,
+    "version": 1,
+    "editable": true,
+    "graphTooltip": 1,
+    "timezone": "browser",
+    "refresh": "10s",
+    "time": {
+        "from": "now-1h",
+        "to": "now"
+    },
+    "timepicker": {
+        "refresh_intervals": ["5s", "10s", "30s", "1m", "5m"]
+    },
+    "templating": {
+        "list": [
+            {
+                "name": "service",
+                "label": "Service",
+                "type": "custom",
+                "query": "hookroute-.*,hookroute-api,hookroute-worker",
+                "current": {
+                    "selected": true,
+                    "text": "hookroute-.*",
+                    "value": "hookroute-.*"
+                },
+                "options": [
+                    {
+                        "selected": true,
+                        "text": "hookroute-.*",
+                        "value": "hookroute-.*"
+                    },
+                    {
+                        "selected": false,
+                        "text": "hookroute-api",
+                        "value": "hookroute-api"
+                    },
+                    {
+                        "selected": false,
+                        "text": "hookroute-worker",
+                        "value": "hookroute-worker"
+                    }
+                ]
+            },
+            {
+                "name": "level",
+                "label": "Level",
+                "type": "custom",
+                "query": "INFO|WARN|ERROR|DEBUG,WARN|ERROR,ERROR,WARN,INFO,DEBUG",
+                "current": {
+                    "selected": true,
+                    "text": "INFO|WARN|ERROR|DEBUG",
+                    "value": "INFO|WARN|ERROR|DEBUG"
+                },
+                "options": [
+                    {
+                        "selected": true,
+                        "text": "INFO|WARN|ERROR|DEBUG",
+                        "value": "INFO|WARN|ERROR|DEBUG"
+                    },
+                    {
+                        "selected": false,
+                        "text": "WARN|ERROR",
+                        "value": "WARN|ERROR"
+                    },
+                    {
+                        "selected": false,
+                        "text": "ERROR",
+                        "value": "ERROR"
+                    },
+                    {
+                        "selected": false,
+                        "text": "WARN",
+                        "value": "WARN"
+                    },
+                    {
+                        "selected": false,
+                        "text": "INFO",
+                        "value": "INFO"
+                    },
+                    {
+                        "selected": false,
+                        "text": "DEBUG",
+                        "value": "DEBUG"
+                    }
+                ]
+            },
+            {
+                "name": "search",
+                "label": "Contains",
+                "type": "textbox",
+                "query": "",
+                "current": {
+                    "text": "",
+                    "value": ""
+                },
+                "options": []
+            },
+            {
+                "name": "eventId",
+                "label": "Event ID (regex)",
+                "type": "textbox",
+                "query": ".*",
+                "current": {
+                    "text": ".*",
+                    "value": ".*"
+                },
+                "options": []
+            },
+            {
+                "name": "jobId",
+                "label": "Job ID (regex)",
+                "type": "textbox",
+                "query": ".*",
+                "current": {
+                    "text": ".*",
+                    "value": ".*"
+                },
+                "options": []
+            },
+            {
+                "name": "correlationId",
+                "label": "Correlation ID (regex)",
+                "type": "textbox",
+                "query": ".*",
+                "current": {
+                    "text": ".*",
+                    "value": ".*"
+                },
+                "options": []
+            }
+        ]
+    },
+    "annotations": {
+        "list": [
+            {
+                "builtIn": 1,
+                "datasource": {
+                    "type": "grafana",
+                    "uid": "-- Grafana --"
+                },
+                "enable": true,
+                "hide": true,
+                "iconColor": "rgba(0, 211, 255, 1)",
+                "name": "Annotations & Alerts",
+                "type": "dashboard"
+            }
+        ]
+    },
+    "links": [
+        {
+            "title": "Command center",
+            "type": "link",
+            "url": "/d/hookroute-overview/hookroute-command-center",
+            "icon": "dashboard"
+        }
+    ],
+    "panels": [
+        {
+            "id": 1,
+            "type": "row",
+            "title": "Overview",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 0
+            },
+            "panels": []
+        },
+        {
+            "title": "Matching lines",
+            "type": "stat",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\"$service\"} | detected_level=~\"$level\" | eventId=~\"$eventId\" | jobId=~\"$jobId\" | correlationId=~\"$correlationId\" |~ \"(?i)$search\" [$__range])) or vector(0)",
+                    "refId": "A",
+                    "queryType": "instant",
+                    "instant": true
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "value",
+                "graphMode": "none",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 2,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 0,
+                "y": 1
+            }
+        },
+        {
+            "title": "Errors",
+            "type": "stat",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\"$service\"} | detected_level=\"ERROR\" [$__range])) or vector(0)",
+                    "refId": "A",
+                    "queryType": "instant",
+                    "instant": true
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "red",
+                                "value": 1
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "none",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 3,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 4,
+                "y": 1
+            }
+        },
+        {
+            "title": "Warnings",
+            "type": "stat",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum(count_over_time({service_name=~\"$service\"} | detected_level=\"WARN\" [$__range])) or vector(0)",
+                    "refId": "A",
+                    "queryType": "instant",
+                    "instant": true
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            },
+                            {
+                                "color": "yellow",
+                                "value": 1
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "thresholds"
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "colorMode": "background",
+                "graphMode": "none",
+                "textMode": "auto",
+                "justifyMode": "auto",
+                "orientation": "auto"
+            },
+            "id": 4,
+            "gridPos": {
+                "h": 4,
+                "w": 4,
+                "x": 8,
+                "y": 1
+            }
+        },
+        {
+            "title": "Volume by level",
+            "type": "timeseries",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum by (detected_level) (count_over_time({service_name=~\"$service\"} | detected_level=~\"$level\" [$__auto]))",
+                    "legendFormat": "{{detected_level}}",
+                    "refId": "A",
+                    "queryType": "range"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "bars",
+                        "lineWidth": 2,
+                        "fillOpacity": 80,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "INFO"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "WARN"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "yellow"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "ERROR"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "DEBUG"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "blue"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 5,
+            "gridPos": {
+                "h": 4,
+                "w": 12,
+                "x": 12,
+                "y": 1
+            }
+        },
+        {
+            "title": "Volume by service",
+            "type": "timeseries",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum by (service_name) (count_over_time({service_name=~\"$service\"} | detected_level=~\"$level\" [$__auto]))",
+                    "legendFormat": "{{service_name}}",
+                    "refId": "A",
+                    "queryType": "range"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "bars",
+                        "lineWidth": 2,
+                        "fillOpacity": 80,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": []
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 6,
+            "gridPos": {
+                "h": 6,
+                "w": 8,
+                "x": 0,
+                "y": 5
+            }
+        },
+        {
+            "title": "Delivery outcomes (from logs)",
+            "type": "timeseries",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "sum by (outcome) (count_over_time({service_name=\"hookroute-worker\"} | outcome != \"\" [$__auto]))",
+                    "legendFormat": "{{outcome}}",
+                    "refId": "A",
+                    "queryType": "range"
+                }
+            ],
+            "description": "",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "custom": {
+                        "drawStyle": "bars",
+                        "lineWidth": 2,
+                        "fillOpacity": 80,
+                        "showPoints": "never",
+                        "spanNulls": true,
+                        "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                        },
+                        "lineInterpolation": "smooth",
+                        "thresholdsStyle": {
+                            "mode": "off"
+                        },
+                        "barAlignment": 0
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "green",
+                                "value": null
+                            }
+                        ]
+                    }
+                },
+                "overrides": [
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "delivered"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "green"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "retry_scheduled"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "orange"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "dead_lettered"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "red"
+                                }
+                            }
+                        ]
+                    },
+                    {
+                        "matcher": {
+                            "id": "byName",
+                            "options": "superseded"
+                        },
+                        "properties": [
+                            {
+                                "id": "color",
+                                "value": {
+                                    "mode": "fixed",
+                                    "fixedColor": "semi-dark-blue"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            "options": {
+                "legend": {
+                    "displayMode": "list",
+                    "placement": "bottom",
+                    "showLegend": true,
+                    "calcs": []
+                },
+                "tooltip": {
+                    "mode": "multi",
+                    "sort": "desc"
+                }
+            },
+            "id": 7,
+            "gridPos": {
+                "h": 6,
+                "w": 8,
+                "x": 8,
+                "y": 5
+            }
+        },
+        {
+            "title": "Top log sources (code)",
+            "type": "bargauge",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "refId": "A",
+                    "queryType": "range",
+                    "expr": "topk(8, sum by (code_function) (count_over_time({service_name=~\"$service\"} | detected_level=~\"WARN|ERROR\" [$__range])))",
+                    "legendFormat": "{{code_function}}"
+                }
+            ],
+            "description": "Which methods emit the most warnings and errors.",
+            "fieldConfig": {
+                "defaults": {
+                    "unit": "short",
+                    "thresholds": {
+                        "mode": "absolute",
+                        "steps": [
+                            {
+                                "color": "blue",
+                                "value": null
+                            }
+                        ]
+                    },
+                    "color": {
+                        "mode": "palette-classic"
+                    },
+                    "min": 0
+                },
+                "overrides": []
+            },
+            "options": {
+                "reduceOptions": {
+                    "calcs": ["lastNotNull"],
+                    "fields": "",
+                    "values": false
+                },
+                "orientation": "horizontal",
+                "displayMode": "gradient",
+                "showUnfilled": true,
+                "valueMode": "color",
+                "namePlacement": "auto",
+                "minVizHeight": 12,
+                "minVizWidth": 8
+            },
+            "id": 8,
+            "gridPos": {
+                "h": 6,
+                "w": 8,
+                "x": 16,
+                "y": 5
+            }
+        },
+        {
+            "id": 9,
+            "type": "row",
+            "title": "Logs",
+            "collapsed": false,
+            "gridPos": {
+                "h": 1,
+                "w": 24,
+                "x": 0,
+                "y": 11
+            },
+            "panels": []
+        },
+        {
+            "title": "Log stream",
+            "type": "logs",
+            "datasource": {
+                "type": "loki",
+                "uid": "loki"
+            },
+            "targets": [
+                {
+                    "datasource": {
+                        "type": "loki",
+                        "uid": "loki"
+                    },
+                    "expr": "{service_name=~\"$service\"} | detected_level=~\"$level\" | eventId=~\"$eventId\" | jobId=~\"$jobId\" | correlationId=~\"$correlationId\" |~ \"(?i)$search\"",
+                    "legendFormat": "",
+                    "refId": "A",
+                    "queryType": "range",
+                    "maxLines": 1000
+                }
+            ],
+            "description": "Every record carries trace_id/eventId/jobId/correlationId/code_function. Open a line and click Open trace in Tempo.",
+            "fieldConfig": {
+                "defaults": {},
+                "overrides": []
+            },
+            "options": {
+                "showTime": true,
+                "showLabels": false,
+                "showCommonLabels": false,
+                "wrapLogMessage": true,
+                "prettifyLogMessage": true,
+                "enableLogDetails": true,
+                "dedupStrategy": "none",
+                "sortOrder": "Descending",
+                "enableInfiniteScrolling": false,
+                "syntaxHighlighting": true
+            },
+            "id": 10,
+            "gridPos": {
+                "h": 18,
+                "w": 24,
+                "x": 0,
+                "y": 12
+            }
+        }
+    ]
+}
